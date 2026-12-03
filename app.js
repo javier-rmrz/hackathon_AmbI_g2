@@ -48,7 +48,7 @@ const ctx = lienzo.getContext('2d');
 const elEstado = $('estado'), elMensaje = $('mensaje');
 const btnCamara = $('btnCamara'), btnPreguntar = $('btnPreguntar'), btnCallar = $('btnCallar');
 const inVelocidad = $('velocidad'), elVelocidadValor = $('velocidadValor');
-const inVibrar = $('vibrar'), inFoto = $('foto');
+const inVibrar = $('vibrar'), inFoto = $('foto'), inEspejo = $('espejo');
 
 let modelo = null;
 let fuente = null;          // video o imagen sobre la que detectamos
@@ -287,6 +287,17 @@ function dibujar(esc) {
   ctx.lineWidth = Math.max(2, W / 300);
   ctx.font = `${Math.max(14, W / 45)}px system-ui`;
 
+  // Modo espejo: el vídeo se voltea por CSS y las cajas se recolocan aquí (el texto no se invierte).
+  // Solo afecta a lo que se ve; la lógica de izquierda/derecha usa la imagen original de la cámara.
+  const esp = espejoActivo();
+  const m = (b) => esp ? [W - b[0] - b[2], b[1], b[2], b[3]] : b;
+  const caja = (b, color, texto) => {
+    b = m(b);
+    ctx.strokeStyle = color; ctx.fillStyle = color;
+    ctx.strokeRect(...b);
+    ctx.fillText(texto, b[0] + 4, Math.max(16, b[1] - 4));
+  };
+
   for (const o of esc.obstaculos) caja(o.bbox, o.class === 'person' ? '#42a5f5' : '#ff9800', o.class);
   for (const a of esc.asientos) {
     const color = a.estado === 'libre' ? '#4caf50' : a.estado === 'dudoso' ? '#ffb300' : '#ef5350';
@@ -295,18 +306,15 @@ function dibujar(esc) {
   if (guia.objetivo) {
     const o = guia.objetivo;
     ctx.strokeStyle = '#fff'; ctx.lineWidth *= 2;
-    ctx.strokeRect(...o.bbox);
+    ctx.strokeRect(...m(o.bbox));
     ctx.setLineDash([10, 8]);
-    ctx.beginPath(); ctx.moveTo(W / 2, H); ctx.lineTo(o.cx, o.base); ctx.stroke();
+    ctx.beginPath(); ctx.moveTo(W / 2, H); ctx.lineTo(esp ? W - o.cx : o.cx, o.base); ctx.stroke();
     ctx.setLineDash([]);
   }
 }
 
-function caja(b, color, texto) {
-  ctx.strokeStyle = color; ctx.fillStyle = color;
-  ctx.strokeRect(...b);
-  ctx.fillText(texto, b[0] + 4, Math.max(16, b[1] - 4));
-}
+function espejoActivo() { return fuente === video && inEspejo.checked; }
+function aplicarEspejo() { video.classList.toggle('espejo', inEspejo.checked); }
 
 // ---------------------------------------------------------------------------
 // Bucle de percepción
@@ -392,6 +400,8 @@ window.asistente = { comando, preguntar, callar, CFG };
 btnCamara.addEventListener('click', activarCamara);
 btnPreguntar.addEventListener('click', preguntar);
 btnCallar.addEventListener('click', callar);
+inEspejo.addEventListener('change', aplicarEspejo);
+aplicarEspejo();
 inVelocidad.addEventListener('input', () => { elVelocidadValor.textContent = inVelocidad.value; });
 
 inFoto.addEventListener('change', async () => {
