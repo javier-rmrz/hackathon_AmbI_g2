@@ -1,0 +1,58 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>¿Dónde me siento? — Asistente de asiento libre</title>
+  <link rel="stylesheet" href="style.css">
+  <!-- TensorFlow.js + COCO-SSD: todo se ejecuta en el navegador, ninguna imagen sale del dispositivo -->
+  <script src="https://cdn.jsdelivr.net/npm/@tensorflow/tfjs@4.22.0/dist/tf.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/@tensorflow-models/coco-ssd@2.2.3/dist/coco-ssd.min.js"></script>
+</head>
+<body>
+  <header>
+    <h1>¿Dónde me siento?</h1>
+    <p class="sub">Asistente ambiental para encontrar el asiento libre más cercano en el aula · Grupo 2</p>
+  </header>
+
+  <main>
+    <!-- Estado perceptible: el lector de pantalla lo anuncia cuando cambia -->
+    <p id="estado" role="status" aria-live="polite">Estado: cámara apagada.</p>
+
+    <!-- Última indicación dada al alumno (también se dice por voz) -->
+    <p id="mensaje" aria-live="assertive" class="mensaje">Pulsa «Activar cámara» para empezar.</p>
+
+    <div class="controles">
+      <button id="btnCamara">Activar cámara</button>
+      <button id="btnPreguntar" disabled>¿Dónde me siento? (Espacio)</button>
+      <button id="btnCallar" disabled>Callar (Esc)</button>
+      <label class="ctl">Velocidad de voz
+        <input id="velocidad" type="range" min="0.7" max="2.5" step="0.1" value="1.3">
+        <span id="velocidadValor">1.3</span>
+      </label>
+      <label class="ctl"><input id="vibrar" type="checkbox" checked> Vibración</label>
+      <label class="ctl">Probar con una foto
+        <input id="foto" type="file" accept="image/*">
+      </label>
+    </div>
+
+    <div class="escena">
+      <video id="video" playsinline muted></video>
+      <img id="imagen" alt="" hidden>
+      <canvas id="lienzo" aria-hidden="true"></canvas>
+    </div>
+
+    <details>
+      <summary>Atajos de teclado</summary>
+      <ul>
+        <li><kbd>Espacio</kbd>: ¿dónde me siento? (empieza el guiado)</li>
+        <li><kbd>R</kbd>: otra vez (vuelve a buscar)</li>
+        <li><kbd>Esc</kbd>: callar y parar el guiado</li>
+        <li><kbd>+</kbd> / <kbd>-</kbd>: velocidad de la voz</li>
+      </ul>
+    </details>
+  </main>
+
+  <script src="app.js"></script>
+</body>
+</html>
