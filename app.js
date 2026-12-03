@@ -48,6 +48,7 @@ const ctx = lienzo.getContext('2d');
 const elEstado = $('estado'), elMensaje = $('mensaje');
 const btnCamara = $('btnCamara'), btnPreguntar = $('btnPreguntar'), btnCallar = $('btnCallar');
 const inVelocidad = $('velocidad'), elVelocidadValor = $('velocidadValor');
+const selVoz = $('voz'), inTono = $('tono'), elTonoValor = $('tonoValor');
 const inVibrar = $('vibrar'), inFoto = $('foto'), inEspejo = $('espejo');
 
 let modelo = null;
@@ -70,10 +71,20 @@ const guia = {
 // ---------------------------------------------------------------------------
 // Respuesta perceptible: voz, texto accesible y vibración (rol Interacción)
 // ---------------------------------------------------------------------------
+// Voces instaladas en el sistema (solo español). La persona elige voz, tono y velocidad.
 let vozEs = null;
 function elegirVoz() {
-  const voces = speechSynthesis.getVoices();
-  vozEs = voces.find(v => v.lang === 'es-ES') || voces.find(v => v.lang.startsWith('es')) || null;
+  const voces = speechSynthesis.getVoices().filter(v => v.lang.toLowerCase().startsWith('es'));
+  const previa = localStorage.getItem('voz');
+  selVoz.innerHTML = '';
+  for (const v of voces) {
+    const op = document.createElement('option');
+    op.value = v.name;
+    op.textContent = `${v.name} (${v.lang})${v.localService ? '' : ' · en línea'}`;
+    selVoz.appendChild(op);
+  }
+  vozEs = voces.find(v => v.name === previa) || voces.find(v => v.lang === 'es-ES' && v.localService) || voces[0] || null;
+  if (vozEs) selVoz.value = vozEs.name;
 }
 if ('speechSynthesis' in window) {
   elegirVoz();
@@ -90,6 +101,7 @@ function decir(texto, tipo = 'ok') {
     u.lang = 'es-ES';
     if (vozEs) u.voice = vozEs;
     u.rate = parseFloat(inVelocidad.value);
+    u.pitch = parseFloat(inTono.value);
     u.volume = 0.9;
     speechSynthesis.speak(u);
   }
@@ -403,6 +415,13 @@ btnCallar.addEventListener('click', callar);
 inEspejo.addEventListener('change', aplicarEspejo);
 aplicarEspejo();
 inVelocidad.addEventListener('input', () => { elVelocidadValor.textContent = inVelocidad.value; });
+inTono.addEventListener('input', () => { elTonoValor.textContent = inTono.value; });
+inTono.addEventListener('change', () => decir('Así suena este tono.'));
+selVoz.addEventListener('change', () => {
+  vozEs = speechSynthesis.getVoices().find(v => v.name === selVoz.value) || vozEs;
+  localStorage.setItem('voz', selVoz.value);
+  decir('Hola, esta es mi voz.');
+});
 
 inFoto.addEventListener('change', async () => {
   const f = inFoto.files[0];

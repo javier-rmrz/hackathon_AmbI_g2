@@ -35,6 +35,7 @@ button {
 }
 button:disabled { background: #444; color: #999; cursor: not-allowed; }
 button:focus-visible, input:focus-visible { outline: 3px solid #ffeb3b; outline-offset: 2px; }
+select { font-size: 1rem; padding: .3rem; border-radius: 6px; max-width: 18rem; }
 .ctl { display: inline-flex; gap: .4rem; align-items: center; color: #ccc; }
 
 .escena { position: relative; width: 100%; background: #000; border-radius: 8px; overflow: hidden; }
