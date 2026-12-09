@@ -1,47 +1,249 @@
 * { box-sizing: border-box; }
+
 body {
   margin: 0;
   font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
-  background: #111;
-  color: #f2f2f2;
+  background: #0e1014;
+  color: #f4f6f8;
+  line-height: 1.45;
 }
-header { padding: 1rem 1.25rem 0; }
-h1 { margin: 0; font-size: 1.6rem; }
-.sub { margin: .25rem 0 0; color: #aaa; }
-main { padding: 1rem 1.25rem 2rem; max-width: 960px; }
 
-#estado { margin: 0 0 .5rem; color: #9fd3ff; }
-.mensaje {
-  font-size: 1.4rem;
-  font-weight: 600;
-  padding: .75rem 1rem;
-  border-radius: 8px;
-  background: #1e2a1e;
-  border-left: 6px solid #4caf50;
-  min-height: 3.2rem;
-}
-.mensaje.duda { background: #2c2614; border-left-color: #ffb300; }
-.mensaje.aviso { background: #2c1616; border-left-color: #ef5350; }
-
-.controles { display: flex; flex-wrap: wrap; gap: .5rem 1rem; align-items: center; margin: 1rem 0; }
-button {
-  font-size: 1.05rem;
+.skip-link {
+  position: absolute;
+  left: -9999px;
+  top: 0;
+  background: #ffeb3b;
+  color: #111;
   padding: .6rem 1rem;
+  font-weight: 700;
+}
+.skip-link:focus {
+  left: .5rem;
+  top: .5rem;
+  z-index: 100;
+}
+
+header {
+  padding: 1rem 1.25rem .25rem;
+  max-width: 1020px;
+}
+h1 { margin: 0; font-size: 1.65rem; }
+h2 { margin: .5rem 0 .4rem; font-size: 1.05rem; color: #dbe9ff; }
+.sub { margin: .25rem 0 .75rem; color: #b6c0cc; }
+
+main {
+  padding: .75rem 1.25rem 2.5rem;
+  max-width: 1020px;
+}
+
+/* Badges de estado de señales */
+.badges {
+  display: flex;
+  flex-wrap: wrap;
+  gap: .45rem;
+  margin-bottom: .5rem;
+}
+.badge {
+  font-size: .85rem;
+  font-weight: 600;
+  padding: .25rem .65rem;
+  border-radius: 999px;
+  border: 1px solid transparent;
+}
+.badge-off  { background: #22262e; color: #b5bcc7; border-color: #3a404d; }
+.badge-info { background: #142a47; color: #90caf9; border-color: #2c5c94; }
+.badge-ok   { background: #13311c; color: #81c784; border-color: #2e7d32; }
+.badge-warn { background: #36290e; color: #ffd54f; border-color: #f9a825; }
+.badge-err  { background: #3b1518; color: #ef9a9a; border-color: #c62828; }
+
+#estado {
+  margin: .25rem 0 .5rem;
+  color: #9fd3ff;
+  font-size: .98rem;
+}
+
+.mensaje {
+  font-size: 1.35rem;
+  font-weight: 600;
+  padding: .85rem 1rem;
+  border-radius: 10px;
+  background: #17271a;
+  border-left: 6px solid #4caf50;
+  min-height: 3.3rem;
+  margin: 0 0 .5rem;
+}
+.mensaje.duda  { background: #2d2511; border-left-color: #ffb300; }
+.mensaje.aviso { background: #331416; border-left-color: #ef5350; }
+
+.braille-box {
+  display: flex;
+  flex-wrap: wrap;
+  gap: .5rem;
+  align-items: baseline;
+  background: #161a22;
+  border: 1px solid #2b3240;
+  border-radius: 8px;
+  padding: .5rem .85rem;
+  margin-bottom: .9rem;
+  font-size: .9rem;
+}
+.braille-label { color: #9aa7b8; }
+.braille-box code {
+  color: #e6f4ff;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+}
+
+.panel {
+  background: #151921;
+  border: 1px solid #272e3b;
+  border-radius: 10px;
+  padding: .75rem .9rem;
+  margin-bottom: .9rem;
+}
+
+.controles {
+  display: flex;
+  flex-wrap: wrap;
+  gap: .55rem .9rem;
+  align-items: center;
+  margin: .35rem 0;
+}
+
+button {
+  font-size: .98rem;
+  font-weight: 600;
+  padding: .55rem .95rem;
   border-radius: 8px;
   border: 0;
   background: #2962ff;
   color: #fff;
   cursor: pointer;
 }
-button:disabled { background: #444; color: #999; cursor: not-allowed; }
-button:focus-visible, input:focus-visible { outline: 3px solid #ffeb3b; outline-offset: 2px; }
-select { font-size: 1rem; padding: .3rem; border-radius: 6px; max-width: 18rem; }
-.ctl { display: inline-flex; gap: .4rem; align-items: center; color: #ccc; }
+button:hover:not(:disabled) { filter: brightness(1.1); }
+button:disabled { background: #343944; color: #8c94a3; cursor: not-allowed; }
+.btn-sec  { background: #394457; }
+.btn-ok   { background: #2e7d32; }
+.btn-warn { background: #b26a00; }
+.btn-err  { background: #b71c1c; }
+.btn-chip {
+  background: #232a36;
+  border: 1px solid #3c4659;
+  font-size: .88rem;
+  padding: .35rem .7rem;
+}
 
-.escena { position: relative; width: 100%; background: #000; border-radius: 8px; overflow: hidden; }
+button:focus-visible,
+input:focus-visible,
+select:focus-visible,
+summary:focus-visible {
+  outline: 3px solid #ffeb3b;
+  outline-offset: 2px;
+}
+
+select,
+input[type="text"] {
+  font-size: .95rem;
+  padding: .35rem .5rem;
+  border-radius: 6px;
+  border: 1px solid #3b4455;
+  background: #0e1014;
+  color: #f4f6f8;
+  max-width: 19rem;
+}
+
+.ctl {
+  display: inline-flex;
+  gap: .4rem;
+  align-items: center;
+  color: #d0d7e2;
+  font-size: .93rem;
+}
+
+.whisper-bar {
+  margin-top: .65rem;
+  padding-top: .6rem;
+  border-top: 1px solid #262d3a;
+  font-size: .9rem;
+  color: #c2ccd9;
+  display: flex;
+  flex-direction: column;
+  gap: .4rem;
+}
+.whisper-meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: .75rem 1.25rem;
+  align-items: center;
+}
+.meter-label {
+  display: inline-flex;
+  align-items: center;
+  gap: .4rem;
+}
+.audio-meter {
+  width: 110px;
+  height: 12px;
+}
+.audio-meter.grabando {
+  accent-color: #ffb300;
+}
+.transcripcion strong { color: #ffeb3b; }
+
+.escena {
+  position: relative;
+  width: 100%;
+  background: #000;
+  border-radius: 10px;
+  overflow: hidden;
+  border: 1px solid #272e3b;
+}
 #video, #imagen { display: block; width: 100%; height: auto; }
 #video.espejo { transform: scaleX(-1); }
 #lienzo { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
 
-details { margin-top: 1rem; color: #ccc; }
-kbd { background: #333; border-radius: 4px; padding: 0 .35rem; }
+details {
+  margin-top: .9rem;
+  background: #151921;
+  border: 1px solid #272e3b;
+  border-radius: 10px;
+  padding: .7rem .95rem;
+  color: #d2dae6;
+}
+summary {
+  cursor: pointer;
+  font-weight: 600;
+}
+.cols {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
+  gap: .5rem 1.5rem;
+  margin-top: .5rem;
+}
+details ul {
+  margin: .35rem 0;
+  padding-left: 1.2rem;
+}
+kbd {
+  background: #2b3240;
+  border: 1px solid #454f63;
+  border-radius: 4px;
+  padding: .05rem .35rem;
+  font-size: .88rem;
+}
+
+.metricas {
+  margin: .6rem 0 .4rem;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: .88rem;
+  color: #9fd3ff;
+}
+.log-eventos {
+  max-height: 180px;
+  overflow-y: auto;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: .82rem;
+  color: #aeb8c7;
+  background: #0d1016;
+  border-radius: 6px;
+  padding: .5rem .75rem .5rem 1.5rem;
+}

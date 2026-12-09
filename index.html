@@ -3,64 +3,174 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>¿Dónde me siento? — Asistente de asiento libre</title>
+  <title>¿Dónde me siento? — Asistente ambiental accesible (Grupo 2)</title>
   <link rel="stylesheet" href="style.css">
-  <!-- TensorFlow.js + COCO-SSD: todo se ejecuta en el navegador, ninguna imagen sale del dispositivo -->
+  <!-- Señal 1 (Visión): TensorFlow.js + COCO-SSD 100 % en el navegador -->
   <script src="https://cdn.jsdelivr.net/npm/@tensorflow/tfjs@4.22.0/dist/tf.min.js"></script>
   <script src="https://cdn.jsdelivr.net/npm/@tensorflow-models/coco-ssd@2.2.3/dist/coco-ssd.min.js"></script>
 </head>
 <body>
+  <a class="skip-link" href="#contenido">Saltar al contenido principal</a>
+
   <header>
     <h1>¿Dónde me siento?</h1>
-    <p class="sub">Asistente ambiental para encontrar el asiento libre más cercano en el aula · Grupo 2</p>
+    <p class="sub">Asistente ambiental accesible para encontrar asiento libre en el aula · Grupo 2 (100 % en el dispositivo)</p>
+    <div class="badges" aria-label="Estado de señales">
+      <span id="badgeVision" class="badge badge-off">Visión: cámara apagada</span>
+      <span id="badgeVoz" class="badge badge-off">Voz: micrófono apagado</span>
+      <span id="badgeAula" class="badge badge-ok">Salida: Voz auricular + Braille</span>
+    </div>
   </header>
 
-  <main>
-    <!-- Estado perceptible: el lector de pantalla lo anuncia cuando cambia -->
-    <p id="estado" role="status" aria-live="polite">Estado: cámara apagada.</p>
+  <main id="contenido">
+    <!-- Estado perceptible (solo se actualiza ante cambios semánticos reales, sin spam) -->
+    <p id="estado" role="status" aria-live="polite">Estado: cámara y micrófono apagados.</p>
 
-    <!-- Última indicación dada al alumno (también se dice por voz) -->
-    <p id="mensaje" aria-live="assertive" class="mensaje">Pulsa «Activar cámara» para empezar.</p>
+    <!-- Salida principal accesible: leída por voz/auricular y enviada al lector de pantalla / línea braille -->
+    <p id="mensaje" aria-live="assertive" class="mensaje">Activa la cámara y el micrófono (Whisper local) para empezar.</p>
 
-    <div class="controles">
-      <button id="btnCamara">Activar cámara</button>
-      <button id="btnPreguntar" disabled>¿Dónde me siento? (Espacio)</button>
-      <button id="btnCallar" disabled>Callar (Esc)</button>
-      <label class="ctl">Velocidad de voz
-        <input id="velocidad" type="range" min="0.7" max="2.5" step="0.1" value="1.3">
-        <span id="velocidadValor">1.3</span>
-      </label>
-      <label class="ctl">Voz
-        <select id="voz"></select>
-      </label>
-      <label class="ctl">Tono
-        <input id="tono" type="range" min="0.5" max="1.8" step="0.1" value="1">
-        <span id="tonoValor">1</span>
-      </label>
-      <label class="ctl"><input id="vibrar" type="checkbox" checked> Vibración</label>
-      <label class="ctl"><input id="espejo" type="checkbox" checked> Modo espejo</label>
-      <label class="ctl">Probar con una foto
-        <input id="foto" type="file" accept="image/*">
-      </label>
+    <!-- Espejo visual de línea Braille (aria-hidden para no duplicar lectura en lectores de pantalla) -->
+    <div class="braille-box" aria-hidden="true">
+      <span class="braille-label">Salida línea Braille / lector (aria-live):</span>
+      <code id="braillePreview">Activa la cámara y el micrófono (Whisper local) para empezar.</code>
     </div>
 
+    <!-- Barra de acciones principales -->
+    <section class="panel" aria-label="Acciones principales">
+      <div class="controles">
+        <button id="btnCamara" type="button">Activar cámara</button>
+        <button id="btnMicro" type="button" aria-pressed="false">Activar micrófono (Whisper)</button>
+        <button id="btnHablar" type="button" class="btn-sec" disabled>Mantener para hablar (V)</button>
+        <button id="btnPreguntar" type="button" disabled>¿Dónde me siento?</button>
+        <button id="btnConfirmar" type="button" class="btn-ok" disabled hidden>Sí, guíame</button>
+        <button id="btnOtro" type="button" class="btn-warn" disabled>Otro sitio / Deshacer (N)</button>
+        <button id="btnCallar" type="button" class="btn-err" disabled>Callar (Esc)</button>
+      </div>
+
+      <!-- Estado de la señal 2 (Whisper en local) -->
+      <div class="whisper-bar">
+        <span id="whisperEstado">Whisper local en espera (se descarga la primera vez y queda en caché).</span>
+        <progress id="whisperProgreso" max="100" value="0" hidden></progress>
+        <div class="whisper-meta">
+          <label class="meter-label">Nivel micro:
+            <progress id="nivelAudio" class="audio-meter" max="100" value="0"></progress>
+          </label>
+          <span class="transcripcion">Último comando: <strong id="ultimaTranscripcion">—</strong></span>
+        </div>
+      </div>
+    </section>
+
+    <!-- Preferencias de accesibilidad, autonomía y "cuándo no actuar" -->
+    <section class="panel" aria-label="Preferencias de interacción y contexto">
+      <div class="controles">
+        <label class="ctl">Canal de salida
+          <select id="modoSalida">
+            <option value="voz">Voz por auricular + Braille</option>
+            <option value="aula">Modo Aula (solo Braille + vibración)</option>
+          </select>
+        </label>
+        <label class="ctl">
+          <input id="autoSilencio" type="checkbox" checked>
+          Auto-silencio si alguien habla en clase
+        </label>
+        <label class="ctl">Autonomía
+          <select id="autonomia">
+            <option value="confirmar">Confirmar antes de guiar (recomendado)</option>
+            <option value="directo">Guiado directo</option>
+          </select>
+        </label>
+        <label class="ctl">Escucha de voz
+          <select id="modoMicro">
+            <option value="vad">Automática (VAD local)</option>
+            <option value="ptt">Pulsar para hablar (ideal en feria/ruido)</option>
+          </select>
+        </label>
+      </div>
+
+      <div class="controles">
+        <label class="ctl">Voz
+          <select id="voz"></select>
+        </label>
+        <label class="ctl">Velocidad
+          <input id="velocidad" type="range" min="0.7" max="2.5" step="0.1" value="1.25">
+          <span id="velocidadValor">1.25</span>
+        </label>
+        <label class="ctl">Tono
+          <input id="tono" type="range" min="0.5" max="1.8" step="0.1" value="1">
+          <span id="tonoValor">1</span>
+        </label>
+        <label class="ctl"><input id="tonos" type="checkbox" checked> Tonos suaves</label>
+        <label class="ctl"><input id="vibrar" type="checkbox" checked> Vibración</label>
+        <label class="ctl"><input id="espejo" type="checkbox"> Modo espejo</label>
+        <label class="ctl">Probar con foto
+          <input id="foto" type="file" accept="image/*">
+        </label>
+      </div>
+    </section>
+
+    <!-- Vista visual para el equipo y la demo -->
     <div class="escena">
       <video id="video" playsinline muted></video>
-      <img id="imagen" alt="" hidden>
+      <img id="imagen" alt="Escena cargada para prueba" hidden>
       <canvas id="lienzo" aria-hidden="true"></canvas>
     </div>
 
+    <!-- Comandos y atajos -->
     <details>
-      <summary>Atajos de teclado</summary>
-      <ul>
-        <li><kbd>Espacio</kbd>: ¿dónde me siento? (empieza el guiado)</li>
-        <li><kbd>R</kbd>: otra vez (vuelve a buscar)</li>
-        <li><kbd>Esc</kbd>: callar y parar el guiado</li>
-        <li><kbd>+</kbd> / <kbd>-</kbd>: velocidad de la voz</li>
-      </ul>
+      <summary>Comandos de voz (Whisper local) y atajos de teclado</summary>
+      <div class="cols">
+        <div>
+          <h2>Comandos de voz</h2>
+          <ul>
+            <li><strong>«¿Dónde me siento?»</strong> / «busca sitio»: localiza el asiento libre más cercano.</li>
+            <li><strong>«Sí» / «guíame» / «vale»</strong>: confirma el asiento propuesto y comienza el guiado.</li>
+            <li><strong>«Otro sitio» / «deshacer» / «ese no»</strong>: descarta ese asiento 30 s y propone el siguiente.</li>
+            <li><strong>«¿Qué ves?» / «estado»</strong>: informa cuántos sitios libres, dudosos y ocupados percibe.</li>
+            <li><strong>«Otra vez» / «repite»</strong>: repite la última indicación.</li>
+            <li><strong>«Modo aula» / «braille»</strong> y <strong>«modo voz»</strong>: cambia entre silencio/braille y voz.</li>
+            <li><strong>«Calla» / «para»</strong>: detiene el guiado y silencia la voz.</li>
+          </ul>
+        </div>
+        <div>
+          <h2>Atajos de teclado (sin bloquear controles)</h2>
+          <ul>
+            <li><kbd>V</kbd> (mantener): pulsar para hablar con Whisper local.</li>
+            <li><kbd>Espacio</kbd>: buscar asiento (cuando el foco no está en un botón/control).</li>
+            <li><kbd>Enter</kbd>: confirmar asiento propuesto.</li>
+            <li><kbd>N</kbd>: otro sitio / deshacer.</li>
+            <li><kbd>R</kbd>: repetir indicación.</li>
+            <li><kbd>E</kbd>: consultar qué percibe el sistema.</li>
+            <li><kbd>M</kbd>: alternar Modo Aula (Braille) / Modo Voz.</li>
+            <li><kbd>Esc</kbd>: callar y pausar.</li>
+            <li><kbd>+</kbd> / <kbd>-</kbd>: velocidad de voz.</li>
+          </ul>
+        </div>
+      </div>
+    </details>
+
+    <!-- Panel de pruebas y diagnóstico (Rol Pruebas — Jorge) -->
+    <details>
+      <summary>Panel de pruebas y diagnóstico (simulador de comandos y registro)</summary>
+      <p id="metricasEscena" class="metricas">Sin fotogramas analizados todavía.</p>
+      <form id="formSimulador" class="controles">
+        <label class="ctl">Simular transcripción Whisper:
+          <input id="comandoSim" type="text" placeholder="Ej: dónde me siento, otro sitio, qué ves">
+        </label>
+        <button type="submit" class="btn-sec">Enviar comando</button>
+      </form>
+      <div class="controles">
+        <button type="button" class="btn-chip" data-cmd="¿dónde me siento?">¿Dónde me siento?</button>
+        <button type="button" class="btn-chip" data-cmd="sí, guíame">Sí, guíame</button>
+        <button type="button" class="btn-chip" data-cmd="otro sitio">Otro sitio (deshacer)</button>
+        <button type="button" class="btn-chip" data-cmd="¿qué ves?">¿Qué ves?</button>
+        <button type="button" class="btn-chip" data-cmd="modo aula">Modo aula</button>
+        <button type="button" class="btn-chip" data-cmd="modo voz">Modo voz</button>
+        <button type="button" class="btn-chip" data-cmd="calla">Calla</button>
+      </div>
+      <ul id="logEventos" class="log-eventos"></ul>
     </details>
   </main>
 
-  <script src="app.js"></script>
+  <script type="module" src="js/main.js"></script>
 </body>
 </html>
