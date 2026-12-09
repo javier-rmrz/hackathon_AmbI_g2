@@ -1,4 +1,5 @@
 * { box-sizing: border-box; }
+[hidden] { display: none !important; }
 
 body {
   margin: 0;
@@ -24,16 +25,43 @@ body {
 }
 
 header {
-  padding: 1rem 1.25rem .25rem;
-  max-width: 1020px;
+  padding: 1rem 1.5rem .25rem;
+  max-width: 1440px;
+  width: 100%;
+  margin: 0 auto;
 }
 h1 { margin: 0; font-size: 1.65rem; }
 h2 { margin: .5rem 0 .4rem; font-size: 1.05rem; color: #dbe9ff; }
 .sub { margin: .25rem 0 .75rem; color: #b6c0cc; }
 
 main {
-  padding: .75rem 1.25rem 2.5rem;
-  max-width: 1020px;
+  padding: .75rem 1.5rem 2.5rem;
+  max-width: 1440px;
+  width: 100%;
+  margin: 0 auto;
+}
+
+.workspace {
+  display: grid;
+  grid-template-columns: 1fr;
+  gap: 1rem;
+  align-items: start;
+}
+
+.sidebar {
+  display: flex;
+  flex-direction: column;
+  gap: .9rem;
+}
+
+.sidebar .panel {
+  margin-bottom: 0;
+}
+
+@media (min-width: 960px) {
+  .workspace {
+    grid-template-columns: minmax(0, 1.35fr) minmax(360px, 1fr);
+  }
 }
 
 /* Badges de estado de señales */
@@ -192,7 +220,8 @@ input[type="text"] {
 .escena {
   position: relative;
   width: 100%;
-  background: #000;
+  min-height: 280px;
+  background: #07090d;
   border-radius: 10px;
   overflow: hidden;
   border: 1px solid #272e3b;
