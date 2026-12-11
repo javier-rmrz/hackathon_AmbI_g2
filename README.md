@@ -8,7 +8,7 @@ Asistente ambiental accesible para que una **persona ciega o con baja visión** 
 |---|---|---|---|---|
 | **Percepción** | Javier Ramírez Zarzoso | COCO-SSD, umbrales en vivo (`CFG`), estabilidad temporal, ruta más segura, suavizado EMA y cámara oscura | `js/config.js`, `js/perception.js`, `js/canvas.js` | *¿Qué entra al modelo y qué sale?* |
 | **Interacción** | Martín Hernández Tonzán | Whisper local en Worker, faro sonoro estéreo 3D, línea Braille de 40 celdas (`aria-live`), Modo Aula, confirmación, deshacer y explicabilidad (*«¿por qué?»*) | `js/whisper.js`, `js/whisper-worker.js`, `js/feedback.js`, `js/braille.js`, `js/guia.js` | *¿Cómo sabe la persona qué ha entendido el sistema?* |
-| **Pruebas** | Jorge Sabariego Martos | 6 escenarios de casos de fallo, simulador de comandos, prueba cruzada y comprobación real con lector de pantalla / Visor Braille | `js/escenarios.js`, `js/main.js`, `FALLOS_Y_VERIFICACION.md` | *¿Cuándo se equivoca y qué pasa entonces?* |
+| **Pruebas** | Jorge Sabariego Martos | Casos de fallo (mochilas, ocupación súbita, obstáculos, cámara oscura), pruebas con foto/simulador y comprobación real con lector de pantalla / Visor Braille | `js/main.js`, `FALLOS_Y_VERIFICACION.md` | *¿Cuándo se equivoca y qué pasa entonces?* |
 
 ## Arquitectura (2 señales locales + Nivel Avanzado)
 
@@ -60,6 +60,6 @@ Señal 2: Micrófono ──► VAD adaptativo / PTT + Whisper Tiny (Web Worker W
 3. En un aula o feria con ruido de fondo:
    - Pulsa **Calibrar ruido (1,5 s)** para adaptar el VAD al ruido de la sala, o cambia **Escucha de voz** a **Pulsar para hablar (`V`)**.
 4. Comandos principales: *«¿Dónde me siento?»*, *«Sí»*, *«Otro sitio»*, *«¿Qué ves?»*, *«¿Por qué?»*, *«Modo aula»*, *«Modo voz»*, *«Calla»*.
-5. Para demostrar cada caso de fallo en 5 segundos durante la feria, abrir el **Panel de Pruebas y Casos de Fallo (Rol Jorge)** y lanzar los 6 escenarios interactivos.
+5. En el acordeón plegado **Ajustes y pruebas** se pueden ajustar voz/autonomía, calibrar el ruido de la sala o probar con una foto fija sin cámara.
 
 Ver [FALLOS_Y_VERIFICACION.md](FALLOS_Y_VERIFICACION.md) para el registro completo de fallos resueltos y el checklist de verificación con lector de pantalla y Visor Braille.
