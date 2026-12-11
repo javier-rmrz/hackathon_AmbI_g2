@@ -497,6 +497,8 @@ function focoEnControlInteractivo(target) {
 
 document.addEventListener('keydown', (e) => {
   if (e.repeat) return;
+  // Con un diálogo abierto (QR del móvil) los atajos no actúan: Esc solo cierra el diálogo
+  if (document.querySelector('dialog[open]')) return;
   const enTexto = e.target && ((e.target.tagName === 'INPUT' && e.target.type === 'text') || e.target.tagName === 'TEXTAREA');
   if (enTexto) return;
 

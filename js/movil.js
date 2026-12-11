@@ -75,26 +75,32 @@ export function iniciarDialogoMovil({ boton, dialogo, onLog = () => {} }) {
     setTimeout(() => { btnCopiar.textContent = 'Copiar enlace'; }, 2000);
   });
 
-  // Descarga el QR como PNG (para imprimirlo en el puesto de la feria)
+  // Descarga el QR como PNG de 1024 px (para imprimirlo en el puesto de la feria).
+  // Se dibuja módulo a módulo en un canvas: no depende de cómo cada navegador rasteriza un SVG.
   btnDescargar?.addEventListener('click', () => {
-    const svg = elQr.querySelector('svg');
-    if (!svg) return;
-    const datos = new XMLSerializer().serializeToString(svg);
-    const img = new Image();
-    img.onload = () => {
-      const lado = 1024;
-      const c = document.createElement('canvas');
-      c.width = lado; c.height = lado;
-      const g = c.getContext('2d');
-      g.fillStyle = '#fff';
-      g.fillRect(0, 0, lado, lado);
-      g.drawImage(img, 0, 0, lado, lado);
-      const a = document.createElement('a');
-      a.download = 'qr-donde-me-siento.png';
-      a.href = c.toDataURL('image/png');
-      a.click();
-    };
-    img.src = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(datos);
+    if (!ultimaUrlQr || typeof window.qrcode !== 'function') return;
+    const qr = window.qrcode(0, 'M');
+    qr.addData(ultimaUrlQr);
+    qr.make();
+    const n = qr.getModuleCount();
+    const margen = 4;
+    const celda = Math.floor(1024 / (n + margen * 2));
+    const lado = celda * (n + margen * 2);
+    const c = document.createElement('canvas');
+    c.width = lado; c.height = lado;
+    const g = c.getContext('2d');
+    g.fillStyle = '#fff';
+    g.fillRect(0, 0, lado, lado);
+    g.fillStyle = '#000';
+    for (let fila = 0; fila < n; fila++) {
+      for (let col = 0; col < n; col++) {
+        if (qr.isDark(fila, col)) g.fillRect((col + margen) * celda, (fila + margen) * celda, celda, celda);
+      }
+    }
+    const a = document.createElement('a');
+    a.download = 'qr-donde-me-siento.png';
+    a.href = c.toDataURL('image/png');
+    a.click();
   });
 }
 

@@ -10,6 +10,7 @@ export const CFG_DEFAULT = {
   scoreSeguro: 0.60,          // por debajo => asiento "dudoso" ("no estoy seguro")
   solapePersona: 0.25,        // fracción del asiento cubierta por una persona => ocupado
   solapeObjeto: 0.28,         // mochila/bolso encima => dudoso
+  objetoDentroSilla: 0.60,    // objeto pequeño (móvil, vaso…) con >= 60 % de su caja dentro de la silla => dudoso
 
   // Estabilidad temporal y suavizado (falsos positivos y falsos negativos)
   ventanaEstableMs: 1000,     // el asiento debe verse libre al menos 1 s

@@ -83,7 +83,7 @@ Ver [FALLOS_Y_VERIFICACION.md](FALLOS_Y_VERIFICACION.md) para el registro comple
 
 ## Limitaciones conocidas
 
-- **Ropa sobre la silla:** COCO-SSD no tiene la clase «abrigo». Si la ropa tapa la silla, baja la confianza y el asiento se anuncia como *dudoso* («no estoy seguro»); al llegar, el sistema siempre pide comprobar con la mano o el bastón. Objetos que sí reconoce (mochila, bolso, portátil, libro, paraguas, botella, vaso, móvil…) marcan la silla como dudosa y se nombran: *«Parece tener un portátil encima»*.
+- **Ropa sobre la silla:** COCO-SSD no tiene la clase «abrigo». Si la ropa tapa la silla y la confianza del modelo baja del 60 %, el asiento se anuncia como *dudoso* («no estoy seguro»); al llegar, el sistema siempre pide comprobar con la mano o el bastón. Objetos que sí reconoce (mochila, bolso, portátil, libro, paraguas, botella, vaso, móvil…) marcan la silla como dudosa y se nombran: *«Parece tener un portátil encima»*. Un objeto en una mesa justo detrás de la silla puede marcarla también como dudosa: el sistema prefiere equivocarse por precaución.
 - **Distancias aproximadas:** se estiman con un modelo pinhole a partir del tamaño típico de una silla; los pasos son orientativos y se recalculan mientras la persona avanza.
 - **Primera carga:** Whisper descarga ~40 MB la primera vez (después queda en la caché del navegador). Conviene abrir la app con conexión antes de la demo.
 
