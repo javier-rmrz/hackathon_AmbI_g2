@@ -1,7 +1,7 @@
 # Fallos detectados, soluciones aplicadas y comprobación con el perfil
 
 > Documento para la entrega del martes 15 de diciembre (Grupo 2 — *¿Dónde me siento?*).
-> Rellenar únicamente las dos filas finales con los comentarios literales de la prueba cruzada (jueves 3) y de la feria de demos (lunes 14) y marcar el checklist tras la prueba con NVDA/VoiceOver.
+> Pendiente: rellenar la fila de la feria de demos (lunes 14) con los comentarios de los visitantes y marcar el checklist tras la prueba con NVDA/VoiceOver.
 
 ## 1. Fallos detectados y cómo se resolvieron
 
@@ -13,7 +13,8 @@
 | **Nivel Avanzado (Deshacer)** | Decir *«otro sitio»* volvía a elegir exactamente la misma silla. | No existía memoria de asientos rechazados ni paso de confirmación. | Confirmación previa (*«¿Te guío a ese sitio? Di sí, otro o calla»*) + lista de `descartados` (TTL 30 s) que salta al siguiente asiento más seguro. | `js/guia.js`, `js/perception.js` |
 | **Perfil / Aula y Braille** | El lector de pantalla se saturaba al actualizar `#estado` cada 150 ms, `Espacio` rompía checkboxes/botones y las frases superaban las 40 celdas de una línea Braille. | Escritura a 6 Hz en `aria-live`, `preventDefault()` global en `Space` y texto largo sin formato Braille. | Actualización semántica de `#estado`, atajos WCAG, **Modo Aula (solo Braille ≤40 celdas + vibración)**, auto-silencio ante habla continua en clase, **faro sonoro estéreo 3D** y comando **«¿por qué?»**. | `js/feedback.js`, `js/braille.js`, `js/main.js` |
 | **Percepción / Obstáculos** | Otras sillas no contaban como obstáculos, el rodeo no se actualizaba al cambiar de lado, no avisaba al despejarse el camino, y la ruta no evitaba pasillos bloqueados. | `chair` faltaba en `OBSTACULOS`, comparación solo por nombre y ordenación solo por distancia. | Sillas no-objetivo como obstáculos, clave `nombre\|rodear`, aviso **«Camino despejado»**, puntuación de **ruta segura** (penaliza pasillo bloqueado), suavizado EMA, FOV vertical automático, debounce de 3 frames para `ocupado` y detección de cámara oscura. | `js/perception.js`, `js/guia.js` |
-| **Prueba cruzada (jueves 3)** | *[Completar con el fallo exacto señalado por el equipo pareja el jueves 3]* | *[Causa]* | *[Solución aplicada]* | *[Módulo]* |
+| **Prueba cruzada (jueves 3)** | Una silla con un **abrigo** encima se anunciaba como **libre**. | COCO-SSD no tiene la clase «abrigo» y solo se revisaban mochila, bolso y maleta sobre la silla. | Ampliada la lista de objetos sobre el asiento (portátil, libro, paraguas, botella, vaso, móvil, peluche): la silla pasa a *dudosa* y se nombra lo que hay encima (*«Parece tener un portátil encima. No estoy seguro»*). La ropa que tapa la silla baja la confianza (< 60 %) y también la marca como dudosa; al llegar, siempre se pide comprobar con la mano o el bastón. Limitación documentada en el README. | `js/config.js`, `js/perception.js`, `js/guia.js` |
+| **Revisión para móvil (iPhone / Android)** | Riesgos detectados al preparar el uso en el móvil: en iPhone la voz no suena sin un toque previo, si la pantalla se bloquea a mitad de guiado se pierde la cámara, y no había forma cómoda de abrir la app en el móvil. | Safari exige un gesto del usuario para activar voz y audio; el bloqueo de pantalla detiene la cámara; cámara y micrófono solo funcionan con HTTPS. | Desbloqueo de audio en el primer toque, **Screen Wake Lock** mientras la cámara está activa, **código QR** hacia la versión HTTPS (GitHub Pages), manifiesto para instalarla como app y espejo automático solo en cámara frontal. | `js/movil.js`, `js/main.js`, `manifest.webmanifest` |
 | **Feria de demos (lunes 14)** | *[Completar con los fallos señalados por los visitantes en la feria]* | *[Causa]* | *[Solución aplicada]* | *[Módulo]* |
 
 ---
@@ -32,5 +33,7 @@
   - Comprobar con auriculares puestos que el faro estéreo se percibe a izquierda/derecha según la posición de la silla y centrado a las 12, que las frases duran < 3 s, nunca usan *«allí»* ni *«por ahí»*, y que no hay eco entre TTS y Whisper.
 - [ ] **Explicabilidad y gestión de fallos en aula real / con foto:**
   - Verificar con cámara o foto: (1) confirmación y *«otro sitio»*, (2) mochila en silla → *«no estoy seguro»*, (3) ruta despejada preferida frente a ruta bloqueada, (4) persona sentándose → recálculo automático, (5) persona cruzándose + *«Camino despejado»*, (6) cámara tapada + *«¿por qué?»*.
+- [ ] **Móvil (Android con TalkBack, iPhone con VoiceOver):**
+  - Escanear el QR de **Usar en el móvil**, permitir cámara y micrófono y comprobar que la cámara trasera se abre sin espejo, que la voz suena tras el primer toque, que la pantalla no se bloquea durante el guiado y que TalkBack/VoiceOver leen `#mensaje` sin repeticiones.
 - [ ] **Privacidad en el dispositivo:**
   - Comprobar en DevTools (*Network*) que, una vez descargados los pesos en caché local, **ningún fotograma ni audio sale por red** durante la ejecución.

@@ -147,7 +147,7 @@ export class MotorGuia {
     if (dudosos.length > 0) {
       const elegido = dudosos[0];
       const razonDuda = elegido.asiento.motivo === 'objeto encima'
-        ? 'detecté un objeto encima (mochila o bolso)'
+        ? `detecté ${elegido.asiento.objetoEncima || 'un objeto'} encima`
         : `la confianza visual es baja (${Math.round(elegido.asiento.score * 100)} %)`;
       return {
         asiento: elegido.asiento,
@@ -163,7 +163,9 @@ export class MotorGuia {
     const dir = direccion(a.angulo);
     const dist = pasos(a.distancia);
     if (a.estado === 'dudoso') {
-      const detalle = a.motivo === 'objeto encima' ? 'Parece tener algo encima. ' : '';
+      const detalle = a.motivo === 'objeto encima'
+        ? `Parece tener ${a.objetoEncima || 'algo'} encima. `
+        : '';
       return `Posible sitio libre ${dir}, ${dist}. ${detalle}No estoy seguro.`;
     }
     return `Sitio libre ${dir}, ${dist}.`;

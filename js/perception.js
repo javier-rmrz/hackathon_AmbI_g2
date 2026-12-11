@@ -129,7 +129,13 @@ export function analizarEscena(preds, W, H, brillo = 128) {
   const asientos = preds.filter(p => ASIENTOS.has(p.class)).map((p, idx) => {
     const area = Math.max(p.bbox[2] * p.bbox[3], 1);
     const cubiertoPersona = Math.max(0, ...personas.map(q => areaInterseccion(p.bbox, q.bbox) / area));
-    const cubiertoObjeto = Math.max(0, ...objetos.map(q => areaInterseccion(p.bbox, q.bbox) / area));
+    // Objeto que más tapa la silla (para poder decir qué hay encima: «parece tener un portátil encima»)
+    let cubiertoObjeto = 0;
+    let objetoEncima = null;
+    for (const q of objetos) {
+      const f = areaInterseccion(p.bbox, q.bbox) / area;
+      if (f > cubiertoObjeto) { cubiertoObjeto = f; objetoEncima = q.class; }
+    }
 
     let estado = 'libre';
     let motivo = 'despejado';
@@ -150,6 +156,7 @@ export function analizarEscena(preds, W, H, brillo = 128) {
       ...situar(p.bbox, W, H),
       estado,
       motivo,
+      objetoEncima: motivo === 'objeto encima' ? (NOMBRES[objetoEncima] || objetoEncima) : null,
     };
   });
 

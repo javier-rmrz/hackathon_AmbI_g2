@@ -62,7 +62,12 @@ export function restaurarCFG() {
 }
 
 export const ASIENTOS = new Set(['chair', 'couch', 'bench']);
-export const OBJETOS_EN_ASIENTO = new Set(['backpack', 'handbag', 'suitcase']);
+// Objetos que, encima de una silla, indican que puede estar reservada (=> "dudoso", nunca "libre").
+// COCO-SSD no tiene la clase «abrigo»: cubrimos lo que sí reconoce y, para la ropa, la silla queda
+// tapada (confianza baja => dudoso) y al llegar siempre se pide comprobar con la mano o el bastón.
+export const OBJETOS_EN_ASIENTO = new Set([
+  'backpack', 'handbag', 'suitcase', 'laptop', 'book', 'umbrella', 'bottle', 'cup', 'cell phone', 'teddy bear',
+]);
 export const OBSTACULOS_BASE = new Set([
   'person', 'dining table', 'backpack', 'suitcase', 'handbag', 'bench', 'potted plant',
 ]);
@@ -77,6 +82,13 @@ export const NOMBRES = {
   handbag: 'un bolso',
   bench: 'un banco',
   'potted plant': 'una planta',
+  laptop: 'un portátil',
+  book: 'un libro',
+  umbrella: 'un paraguas',
+  bottle: 'una botella',
+  cup: 'un vaso',
+  'cell phone': 'un móvil',
+  'teddy bear': 'un peluche',
 };
 
 export function esDispositivoMovil() {

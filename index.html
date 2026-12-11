@@ -3,11 +3,23 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="Asistente ambiental accesible: guía a una persona ciega hasta el asiento libre más cercano del aula. Cámara y voz procesadas 100 % en el dispositivo.">
+  <meta name="theme-color" content="#0d1016">
+  <meta name="color-scheme" content="dark">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-title" content="Dónde me siento">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
   <title>¿Dónde me siento? — Asistente ambiental accesible (Grupo 2)</title>
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="icon" type="image/png" sizes="32x32" href="icons/favicon-32.png">
+  <link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
   <link rel="stylesheet" href="style.css">
   <!-- Señal 1 (Visión): TensorFlow.js + COCO-SSD 100 % en el navegador -->
   <script src="https://cdn.jsdelivr.net/npm/@tensorflow/tfjs@4.22.0/dist/tf.min.js"></script>
   <script src="https://cdn.jsdelivr.net/npm/@tensorflow-models/coco-ssd@2.2.3/dist/coco-ssd.min.js"></script>
+  <!-- Generador de códigos QR en el propio navegador (para abrir la app en el móvil) -->
+  <script src="https://cdn.jsdelivr.net/npm/qrcode-generator@1.4.4/qrcode.min.js" defer></script>
 </head>
 <body>
   <a class="skip-link" href="#contenido">Saltar al contenido principal</a>
@@ -22,6 +34,7 @@
         <span id="badgeVision" class="badge badge-off">Cámara apagada</span>
         <span id="badgeVoz" class="badge badge-off">Whisper apagado</span>
         <button id="btnToggleAula" type="button" class="btn-pill" aria-pressed="false">Modo Aula (Braille)</button>
+        <button id="btnMovil" type="button" class="btn-pill" aria-haspopup="dialog">Usar en el móvil</button>
       </div>
     </div>
   </header>
@@ -157,6 +170,47 @@
       </p>
     </details>
   </main>
+
+  <!-- Abrir en el móvil: código QR + instrucciones Android / iPhone -->
+  <dialog id="dlgMovil" aria-labelledby="dlgMovilTitulo">
+    <form method="dialog" class="dlg-cerrar-form">
+      <button class="dlg-cerrar" aria-label="Cerrar">✕</button>
+    </form>
+    <h2 id="dlgMovilTitulo">Usar «¿Dónde me siento?» en el móvil</h2>
+    <p class="dlg-sub">Escanea el código con la cámara del móvil. Funciona en Android (Chrome) y en iPhone (Safari).</p>
+
+    <div class="qr-zona">
+      <div id="qrCodigo" class="qr-codigo" role="img" aria-label="Código QR con el enlace a la aplicación"></div>
+      <div class="qr-datos">
+        <code id="qrUrl" class="qr-url"></code>
+        <p id="qrAviso" class="qr-aviso" hidden></p>
+        <div class="controles">
+          <button id="btnCopiarUrl" type="button" class="btn-chip">Copiar enlace</button>
+          <button id="btnDescargarQr" type="button" class="btn-chip">Descargar QR</button>
+        </div>
+      </div>
+    </div>
+
+    <div class="dlg-pasos">
+      <div>
+        <h3>Android</h3>
+        <ol>
+          <li>Abre el enlace en <strong>Chrome</strong>.</li>
+          <li>Permite <strong>cámara</strong> y <strong>micrófono</strong>.</li>
+          <li>Menú ⋮ → <strong>Añadir a pantalla de inicio</strong> para usarla como una app.</li>
+        </ol>
+      </div>
+      <div>
+        <h3>iPhone</h3>
+        <ol>
+          <li>Abre el enlace en <strong>Safari</strong>.</li>
+          <li>Toca la pantalla una vez para activar el sonido y permite cámara y micrófono.</li>
+          <li>Compartir → <strong>Añadir a pantalla de inicio</strong>.</li>
+        </ol>
+      </div>
+    </div>
+    <p class="nota">Con TalkBack o VoiceOver activos, todas las indicaciones llegan también al lector de pantalla. Lleva el móvil en vertical, a la altura del pecho, con la cámara trasera mirando al frente.</p>
+  </dialog>
 
   <script type="module" src="js/main.js"></script>
 </body>

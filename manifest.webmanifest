@@ -1,0 +1,16 @@
+{
+  "name": "¿Dónde me siento? — Asistente de asiento libre",
+  "short_name": "Dónde me siento",
+  "description": "Asistente ambiental accesible que guía a una persona ciega hasta el asiento libre más cercano del aula. Todo se procesa en el dispositivo.",
+  "lang": "es",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "portrait",
+  "background_color": "#0d1016",
+  "theme_color": "#0d1016",
+  "icons": [
+    { "src": "icons/icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
+    { "src": "icons/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" }
+  ]
+}

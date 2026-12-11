@@ -8,7 +8,7 @@ Asistente ambiental accesible para que una **persona ciega o con baja visión** 
 |---|---|---|---|---|
 | **Percepción** | Javier Ramírez Zarzoso | COCO-SSD, umbrales en vivo (`CFG`), estabilidad temporal, ruta más segura, suavizado EMA y cámara oscura | `js/config.js`, `js/perception.js`, `js/canvas.js` | *¿Qué entra al modelo y qué sale?* |
 | **Interacción** | Martín Hernández Tonzán | Whisper local en Worker, faro sonoro estéreo 3D, línea Braille de 40 celdas (`aria-live`), Modo Aula, confirmación, deshacer y explicabilidad (*«¿por qué?»*) | `js/whisper.js`, `js/whisper-worker.js`, `js/feedback.js`, `js/braille.js`, `js/guia.js` | *¿Cómo sabe la persona qué ha entendido el sistema?* |
-| **Pruebas** | Jorge Sabariego Martos | Casos de fallo (mochilas, ocupación súbita, obstáculos, cámara oscura), pruebas con foto/simulador y comprobación real con lector de pantalla / Visor Braille | `js/main.js`, `FALLOS_Y_VERIFICACION.md` | *¿Cuándo se equivoca y qué pasa entonces?* |
+| **Pruebas** | Jorge Sabariego Martos | Casos de fallo (mochilas, objetos y ropa sobre la silla, ocupación súbita, obstáculos, cámara oscura), pruebas con foto/simulador, uso en móvil (QR, iOS/Android) y comprobación real con lector de pantalla / Visor Braille | `js/main.js`, `js/movil.js`, `FALLOS_Y_VERIFICACION.md` | *¿Cuándo se equivoca y qué pasa entonces?* |
 
 ## Arquitectura (2 señales locales + Nivel Avanzado)
 
@@ -49,7 +49,23 @@ Señal 2: Micrófono ──► VAD adaptativo / PTT + Whisper Tiny (Web Worker W
    - Ruta más segura: penaliza candidatos con obstáculos en el pasillo frente a uno libre despejado.
    - Estabilidad temporal de 1 s (≥ 70 % frames) para anunciar libre, debounce de 3 frames para ocupación, aviso de **«Camino despejado»** al retirarse un obstáculo, detección de cámara tapada/oscura y llegada probable cuando el asiento desaparece por el borde inferior a corta distancia.
 
-## Uso rápido (feria y pruebas)
+## Usar en el móvil (Android e iPhone)
+
+La persona ciega usa la app en su propio móvil, con auriculares y, si quiere, con TalkBack o VoiceOver.
+
+1. En el ordenador, pulsa **Usar en el móvil** (arriba a la derecha): aparece un **código QR** con el enlace público.
+2. Escanéalo con la cámara del móvil:
+   - **Android:** se abre en **Chrome** → permitir cámara y micrófono → menú ⋮ → *Añadir a pantalla de inicio*.
+   - **iPhone:** se abre en **Safari** → tocar la pantalla una vez (desbloquea el sonido) → permitir cámara y micrófono → *Compartir → Añadir a pantalla de inicio*.
+3. Llevar el móvil **en vertical, a la altura del pecho, con la cámara trasera mirando al frente**.
+
+En el móvil la app usa automáticamente la **cámara trasera sin espejo**, el **modo ligero** (640×480) y **pulsar para hablar**, mantiene la **pantalla encendida** mientras guía (Screen Wake Lock) y se puede **instalar como app** (manifiesto web con icono propio). El botón **Descargar QR** genera un PNG para imprimirlo en el puesto de la feria.
+
+> **Por qué hace falta GitHub Pages:** los navegadores móviles solo permiten cámara y micrófono en páginas **HTTPS**. Desde `localhost` el QR apunta a `https://javier-rmrz.github.io/hackathon_AmbI_g2/`.
+>
+> **Activarlo (una vez, lo hace el propietario del repositorio):** *Settings → Pages → Build and deployment → Source: Deploy from a branch → Branch:* la rama con la versión de la feria (`main` tras fusionar, o `v2-whisper-accesible`) *→ carpeta `/ (root)` → Save.* En 1–2 minutos la URL queda activa. El archivo `.nojekyll` ya está incluido.
+
+## Uso rápido en el ordenador (feria y pruebas)
 
 1. Servir la carpeta por HTTP local (cámara, micrófono y Web Workers exigen `localhost` o HTTPS):
    ```bash
@@ -63,3 +79,28 @@ Señal 2: Micrófono ──► VAD adaptativo / PTT + Whisper Tiny (Web Worker W
 5. En el acordeón plegado **Ajustes y pruebas** se pueden ajustar voz/autonomía, calibrar el ruido de la sala o probar con una foto fija sin cámara.
 
 Ver [FALLOS_Y_VERIFICACION.md](FALLOS_Y_VERIFICACION.md) para el registro completo de fallos resueltos y el checklist de verificación con lector de pantalla y Visor Braille.
+
+## Limitaciones conocidas
+
+- **Ropa sobre la silla:** COCO-SSD no tiene la clase «abrigo». Si la ropa tapa la silla, baja la confianza y el asiento se anuncia como *dudoso* («no estoy seguro»); al llegar, el sistema siempre pide comprobar con la mano o el bastón. Objetos que sí reconoce (mochila, bolso, portátil, libro, paraguas, botella, vaso, móvil…) marcan la silla como dudosa y se nombran: *«Parece tener un portátil encima»*.
+- **Distancias aproximadas:** se estiman con un modelo pinhole a partir del tamaño típico de una silla; los pasos son orientativos y se recalculan mientras la persona avanza.
+- **Primera carga:** Whisper descarga ~40 MB la primera vez (después queda en la caché del navegador). Conviene abrir la app con conexión antes de la demo.
+
+## Estructura del proyecto
+
+```text
+index.html               Interfaz accesible (aria-live, atajos, diálogo QR)
+style.css                Estilos (escritorio y móvil, zonas táctiles >= 48 px)
+manifest.webmanifest     Instalación como app en Android / iPhone
+icons/                   Iconos de la app
+js/main.js               Orquestador: cámara, bucle de visión, eventos y atajos
+js/perception.js         COCO-SSD, geometría (reloj/pasos), estabilidad y obstáculos
+js/guia.js               Máquina de estados del guiado, confirmación, deshacer y «¿por qué?»
+js/feedback.js           Voz, faro estéreo, tonos, vibración y salida Braille
+js/braille.js            Compactación a 40 celdas y vista Braille Unicode
+js/whisper.js            Micrófono, VAD, pulsar para hablar y habla ambiente
+js/whisper-worker.js     Whisper Tiny en un Web Worker (WASM)
+js/canvas.js             Dibujo de detecciones (solo para el equipo y la demo)
+js/movil.js              QR, desbloqueo de audio en iOS y pantalla encendida
+js/config.js             Umbrales y preferencias guardadas en el dispositivo
+```

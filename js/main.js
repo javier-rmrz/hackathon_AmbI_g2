@@ -17,6 +17,7 @@ import { GestorFeedback } from './feedback.js';
 import { ControladorWhisper } from './whisper.js';
 import { MotorGuia } from './guia.js';
 import { dibujarEscena } from './canvas.js';
+import { iniciarDialogoMovil, desbloquearAudioEnPrimerGesto, mantenerPantallaEncendida } from './movil.js';
 
 const $ = (id) => document.getElementById(id);
 
@@ -316,9 +317,11 @@ async function activarCamara() {
       audio: false,
     });
 
+    // Modo espejo: apagado solo en la cámara trasera del móvil ('environment').
+    // Las webcams de portátil suelen no informar facingMode (undefined): se tratan como frontales.
     const track = stream.getVideoTracks()[0];
     const facing = track?.getSettings?.().facingMode;
-    inEspejo.checked = facing === 'user';
+    inEspejo.checked = facing !== 'environment';
     aplicarEspejo();
 
     video.srcObject = stream;
@@ -327,10 +330,11 @@ async function activarCamara() {
     imagen.hidden = true;
 
     await arrancarFuente(video, false);
-    feedback.anunciar('Cámara lista. Activa la voz o pulsa dónde me siento.', {
-      tipo: 'ok', prioridad: 'alta', earcon: 'ok', brailleCorto: 'Camara lista',
+    const pantallaFija = await mantenerPantallaEncendida(true);
+    feedback.anunciar('Modo cámara.', {
+      tipo: 'ok', prioridad: 'alta', earcon: 'ok', brailleCorto: 'Modo camara',
     });
-    logEvento(`Cámara activada (${idealW}×${idealH}).`);
+    logEvento(`Cámara activada (${idealW}×${idealH}, facingMode: ${facing || 'desconocido'}, espejo: ${inEspejo.checked}, pantalla fija: ${pantallaFija}).`);
   } catch (e) {
     btnCamara.disabled = false;
     setBadge(elBadgeVision, 'Sin cámara', 'badge-err');
@@ -350,11 +354,17 @@ async function alternarMicrofono() {
   actualizarBotonesMicro();
   if (ok) {
     logEvento('Whisper local activado.');
-    feedback.anunciar('Voz activada. Puedes decir dónde me siento, qué ves, por qué o calla.', {
-      tipo: 'ok', prioridad: 'alta', earcon: 'ok', brailleCorto: 'Voz Whisper activa',
+    feedback.anunciar('Modo micro.', {
+      tipo: 'ok', prioridad: 'alta', earcon: 'ok', brailleCorto: 'Modo micro',
     });
   }
 }
+
+// ---------------------------------------------------------------------------
+// Móvil: QR para abrir la app, desbloqueo de audio (iOS) y pantalla encendida
+// ---------------------------------------------------------------------------
+iniciarDialogoMovil({ boton: $('btnMovil'), dialogo: $('dlgMovil'), onLog: logEvento });
+desbloquearAudioEnPrimerGesto(feedback);
 
 // ---------------------------------------------------------------------------
 // Inicializar preferencias
@@ -456,6 +466,7 @@ inFoto.addEventListener('change', async () => {
     video.srcObject.getTracks().forEach(t => t.stop());
     video.srcObject = null;
     btnCamara.disabled = false;
+    mantenerPantallaEncendida(false);
   }
 
   imagen.src = fotoObjectUrl;
