@@ -54,12 +54,13 @@ Señal 2: Micrófono ──► VAD adaptativo / PTT + Whisper Tiny (Web Worker W
 La persona ciega usa la app en su propio móvil, con auriculares y, si quiere, con TalkBack o VoiceOver.
 
 1. En el ordenador, pulsa **Usar en el móvil** (arriba a la derecha): aparece un **código QR** con el enlace público.
-2. Escanéalo con la cámara del móvil:
-   - **Android:** se abre en **Chrome** → permitir cámara y micrófono → menú ⋮ → *Añadir a pantalla de inicio*.
-   - **iPhone:** se abre en **Safari** → tocar la pantalla una vez (desbloquea el sonido) → permitir cámara y micrófono → *Compartir → Añadir a pantalla de inicio*.
+2. Escanéalo con la cámara del móvil: la página se abre directamente en el navegador, **sin instalar nada**.
+   - **Android:** se abre en **Chrome** → permitir cámara y micrófono.
+   - **iPhone:** se abre en **Safari** → tocar la pantalla una vez (desbloquea el sonido) → permitir cámara y micrófono.
+   - *Opcional:* «Añadir a pantalla de inicio» deja un acceso directo con icono propio.
 3. Llevar el móvil **en vertical, a la altura del pecho, con la cámara trasera mirando al frente**.
 
-En el móvil la app usa automáticamente la **cámara trasera sin espejo**, el **modo ligero** (640×480) y **pulsar para hablar**, mantiene la **pantalla encendida** mientras guía (Screen Wake Lock) y se puede **instalar como app** (manifiesto web con icono propio). El botón **Descargar QR** genera un PNG para imprimirlo en el puesto de la feria.
+En el móvil la app usa automáticamente la **cámara trasera sin espejo**, el **modo ligero** (640×480) y **pulsar para hablar**, mantiene la **pantalla encendida** mientras guía (Screen Wake Lock) y, si se quiere, se puede añadir a la pantalla de inicio como acceso directo (manifiesto web con icono propio). El botón **Descargar QR** genera un PNG para imprimirlo en el puesto de la feria.
 
 > **Por qué hace falta GitHub Pages:** los navegadores móviles solo permiten cámara y micrófono en páginas **HTTPS**. Desde `localhost` el QR apunta a `https://javier-rmrz.github.io/hackathon_AmbI_g2/`.
 >
