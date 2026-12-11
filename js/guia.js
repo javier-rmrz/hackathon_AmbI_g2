@@ -1,11 +1,13 @@
 /*
- * Motor de guiado, fusión multimodal y nivel avanzado (confirmación, deshacer y "cuándo no actuar").
- *
- * Máquina de estados explícita:
- *   inactivo -> listo -> buscando -> confirmando (opcional) -> guiando -> llegado / pausa
+ * Motor de guiado, fusión multimodal y nivel avanzado:
+ *   - Máquina de estados explícita: inactivo -> listo -> buscando -> confirmando -> guiando -> llegado / pausa
+ *   - Selección de ruta más segura (prioriza pasillo despejado frente a pasillo bloqueado)
+ *   - Suavizado EMA del objetivo + aviso "Camino despejado" tras esquivar obstáculo
+ *   - Explicabilidad («¿por qué?»), confirmación, deshacer (descartados 30 s) y salida Braille <= 40 celdas
  */
 
 import { CFG } from './config.js';
+import { direccionCorta, pasosCortos } from './braille.js';
 import {
   direccion,
   pasos,
@@ -13,6 +15,8 @@ import {
   estaDescartado,
   esEstable,
   obstaculoEnCamino,
+  puntuarCandidato,
+  suavizarObjetivo,
 } from './perception.js';
 
 export class MotorGuia {
@@ -26,8 +30,10 @@ export class MotorGuia {
     this.objetivo = null;
     this.ultimoVistoT = 0;
     this.ultimoAvisoT = 0;
+    this.ultimoFaroT = 0;
     this.ultimoObstaculoClave = null;
     this.ultimoObstaculoT = 0;
+    this.obstaculoDespejadoDesdeT = 0;
     this.inicioBusquedaT = 0;
     this.avisoBuscandoDado = false;
     this.framesOcupado = 0;
@@ -35,10 +41,10 @@ export class MotorGuia {
     this.avisoOscuroDado = false;
     this.estadoObjetivoPrevio = null;
 
-    this.historial = [];          // [{t, libres, candidatos}]
-    this.descartados = [];        // [{cx, cy, bbox, t}]
+    this.historial = [];
+    this.descartados = [];
     this.ultimaEscena = null;
-    this.modoFoto = false;
+    this.modoEstatico = false; // foto o escenario de prueba
   }
 
   setFase(nuevaFase, descripcionEstado) {
@@ -49,13 +55,14 @@ export class MotorGuia {
     this.onEstadoCambio(nuevaFase, this.objetivo);
   }
 
-  reiniciarHistorial(modoFoto = false) {
+  reiniciarHistorial(modoEstatico = false) {
     this.historial = [];
     this.descartados = [];
-    this.modoFoto = modoFoto;
+    this.modoEstatico = modoEstatico;
     this.framesOcupado = 0;
     this.framesOscuro = 0;
     this.avisoOscuroDado = false;
+    this.obstaculoDespejadoDesdeT = 0;
   }
 
   limpiarDescartados(ahora) {
@@ -66,8 +73,7 @@ export class MotorGuia {
     this.ultimaEscena = esc;
     this.limpiarDescartados(ahora);
 
-    // En modo foto (imagen estática) rellenamos la ventana de estabilidad de una vez
-    if (this.modoFoto) {
+    if (this.modoEstatico) {
       this.historial = [];
       for (let i = 0; i < CFG.minFramesEstable; i++) {
         this.historial.push({ t: ahora - i * 100, libres: esc.libres, candidatos: esc.candidatos });
@@ -77,29 +83,33 @@ export class MotorGuia {
       this.historial = this.historial.filter(f => ahora - f.t <= CFG.ventanaEstableMs * 2);
     }
 
-    // Control de cámara tapada / escena demasiado oscura (estado perceptible)
-    if (esc.oscura && !this.modoFoto) {
+    // Estado perceptible: cámara tapada o aula a oscuras
+    if (esc.oscura) {
       this.framesOscuro++;
-      if (this.framesOscuro >= CFG.framesOscuroConfirm && !this.avisoOscuroDado) {
+      const umbral = this.modoEstatico ? 1 : CFG.framesOscuroConfirm;
+      if (this.framesOscuro >= umbral && !this.avisoOscuroDado) {
         this.avisoOscuroDado = true;
         this.feedback.actualizarEstado('Cámara demasiado oscura o tapada.');
-        if (this.fase === 'buscando' || this.fase === 'guiando') {
-          this.feedback.anunciar(
-            'La cámara está muy oscura o tapada. No puedo ver los asientos.',
-            { tipo: 'aviso', prioridad: 'alta', earcon: 'error' }
-          );
-        }
+        this.feedback.anunciar(
+          'La cámara está muy oscura o tapada. No puedo ver los asientos.',
+          {
+            tipo: 'aviso',
+            prioridad: 'alta',
+            earcon: 'error',
+            brailleCorto: 'AVISO camara oscura o tapada',
+            motivo: `Brillo medio muy bajo (${Math.round(esc.brillo)}/255): prefiero avisarte antes que inventar sitios.`,
+          }
+        );
       }
       return;
-    } else if (!esc.oscura && this.avisoOscuroDado) {
+    } else if (this.avisoOscuroDado) {
       this.framesOscuro = 0;
       this.avisoOscuroDado = false;
       this.feedback.actualizarEstado('Visibilidad recuperada.');
-    } else if (!esc.oscura) {
+    } else {
       this.framesOscuro = 0;
     }
 
-    // Ejecutar paso de guiado si estamos buscando o guiando
     if (this.fase === 'buscando' || this.fase === 'guiando') {
       this.pasoGuiado(esc, ahora);
     } else if (this.fase === 'confirmando' && this.objetivo) {
@@ -107,21 +117,46 @@ export class MotorGuia {
     }
   }
 
-  elegirAsiento(esc, ahora) {
+  // Selecciona el asiento libre más seguro (combinando cercanía + pasillo despejado)
+  elegirAsientoConMotivo(esc, ahora) {
     const noDescartado = (a) => !estaDescartado(a, this.descartados, esc.W, ahora);
-    const estable = (a, soloSeguro) => this.modoFoto || esEstable(a, this.historial, esc.W, ahora, soloSeguro);
+    const estable = (a, soloSeguro) => this.modoEstatico || esEstable(a, this.historial, esc.W, ahora, soloSeguro);
 
-    // 1) Preferir siempre asientos claramente libres y estables
     const seguros = esc.libres
       .filter(a => noDescartado(a) && estable(a, true))
-      .sort((a, b) => a.distancia - b.distancia);
-    if (seguros.length > 0) return seguros[0];
+      .map(a => puntuarCandidato(esc, a))
+      .sort((a, b) => a.coste - b.coste);
 
-    // 2) Solo si no hay ninguno seguro, ofrecer uno dudoso (avisando "no estoy seguro")
+    if (seguros.length > 0) {
+      const elegido = seguros[0];
+      const masCercanoPuro = [...seguros].sort((a, b) => a.asiento.distancia - b.asiento.distancia)[0];
+      let motivo;
+      if (!elegido.obs && masCercanoPuro.asiento !== elegido.asiento && masCercanoPuro.obs) {
+        motivo = `Elegí el sitio ${direccion(elegido.asiento.angulo)} porque tiene el camino despejado (el más cercano tenía ${masCercanoPuro.obs.nombre} delante).`;
+      } else {
+        motivo = `Asiento estable libre (>1 s) y más cercano (${pasos(elegido.asiento.distancia)})${elegido.obs ? `, con ${elegido.obs.nombre} en el camino` : ' con camino despejado'}.`;
+      }
+      return { asiento: elegido.asiento, obs: elegido.obs, motivo };
+    }
+
     const dudosos = esc.dudosos
       .filter(a => noDescartado(a) && estable(a, false))
-      .sort((a, b) => a.distancia - b.distancia);
-    return dudosos[0] || null;
+      .map(a => puntuarCandidato(esc, a))
+      .sort((a, b) => a.coste - b.coste);
+
+    if (dudosos.length > 0) {
+      const elegido = dudosos[0];
+      const razonDuda = elegido.asiento.motivo === 'objeto encima'
+        ? 'detecté un objeto encima (mochila o bolso)'
+        : `la confianza visual es baja (${Math.round(elegido.asiento.score * 100)} %)`;
+      return {
+        asiento: elegido.asiento,
+        obs: elegido.obs,
+        motivo: `No hay sitios 100 % seguros; propongo este como dudoso porque ${razonDuda}.`,
+      };
+    }
+
+    return null;
   }
 
   fraseAsiento(a) {
@@ -134,10 +169,21 @@ export class MotorGuia {
     return `Sitio libre ${dir}, ${dist}.`;
   }
 
-  // Inicia una nueva búsqueda (limpia descartados si el usuario empieza de cero)
+  brailleAsiento(a, prefijo = '', sufijo = '') {
+    const base = a.estado === 'dudoso' ? 'Dudoso(?)' : 'Libre';
+    const d = direccionCorta(a.angulo);
+    const p = pasosCortos(a.distancia, CFG.pasoM);
+    return `${prefijo}${base} ${d} · ${p}${sufijo}`.trim();
+  }
+
   iniciarBusqueda({ limpiarDescartados = false, silenciosoInicio = false } = {}) {
     if (!this.ultimaEscena && this.fase === 'inactivo') {
-      this.feedback.anunciar('Primero activa la cámara o carga una foto.', { tipo: 'duda', prioridad: 'alta', earcon: 'error' });
+      this.feedback.anunciar('Primero activa la cámara o carga una foto.', {
+        tipo: 'duda',
+        prioridad: 'alta',
+        earcon: 'error',
+        brailleCorto: 'Activa camara o carga foto',
+      });
       return;
     }
     const ahora = performance.now();
@@ -145,45 +191,57 @@ export class MotorGuia {
 
     this.objetivo = null;
     this.ultimoObstaculoClave = null;
+    this.obstaculoDespejadoDesdeT = 0;
     this.framesOcupado = 0;
     this.inicioBusquedaT = ahora;
     this.avisoBuscandoDado = false;
     this.ultimoAvisoT = 0;
 
-    this.setFase('buscando', 'Buscando el asiento libre más cercano…');
+    this.setFase('buscando', 'Buscando el asiento libre más seguro…');
 
-    // Si ya tenemos escena y candidato estable, anunciarlo ya sin cortar un "Buscando sitio" a medias
-    if (this.ultimaEscena) {
-      const candidato = this.elegirAsiento(this.ultimaEscena, ahora);
-      if (candidato) {
-        this.proponerOGuiar(candidato, this.ultimaEscena, ahora);
+    if (this.ultimaEscena && !this.ultimaEscena.oscura) {
+      const res = this.elegirAsientoConMotivo(this.ultimaEscena, ahora);
+      if (res) {
+        this.proponerOGuiar(res.asiento, this.ultimaEscena, ahora, res.motivo, res.obs);
         return;
       }
     }
 
     if (!silenciosoInicio) {
       this.avisoBuscandoDado = true;
-      this.feedback.anunciar('Buscando sitio libre.', { tipo: 'ok', prioridad: 'normal', earcon: 'ok' });
+      this.feedback.anunciar('Buscando sitio libre.', {
+        tipo: 'ok',
+        prioridad: 'normal',
+        earcon: 'ok',
+        brailleCorto: 'Buscando sitio libre…',
+      });
     }
   }
 
-  proponerOGuiar(asiento, esc, ahora) {
+  proponerOGuiar(asiento, esc, ahora, motivoSeleccion = null, obsPre = undefined) {
     const prefs = this.getPrefs();
     this.objetivo = asiento;
     this.ultimoVistoT = ahora;
     this.estadoObjetivoPrevio = asiento.estado;
     this.framesOcupado = 0;
     this.ultimoObstaculoClave = null;
+    this.obstaculoDespejadoDesdeT = 0;
 
-    const obs = obstaculoEnCamino(esc, asiento);
+    const obs = obsPre !== undefined ? obsPre : obstaculoEnCamino(esc, asiento);
     const avisoObs = obs ? ` Cuidado, hay ${obs.nombre} en el camino: ve ${obs.rodear}.` : '';
-    const tipo = asiento.estado === 'dudoso' ? 'duda' : 'ok';
+    const tipo = asiento.estado === 'dudoso' ? 'duda' : (prefs.autonomia === 'confirmar' ? 'confirmar' : 'ok');
 
     if (prefs.autonomia === 'confirmar') {
       this.setFase('confirmando', 'Asiento propuesto. Esperando confirmación (di sí, otro o calla).');
       this.feedback.anunciar(
         `${this.fraseAsiento(asiento)}${avisoObs} ¿Te guío a ese sitio? Di sí, otro o calla.`,
-        { tipo, prioridad: 'alta', earcon: 'encontrado' }
+        {
+          tipo,
+          prioridad: 'alta',
+          earcon: 'encontrado',
+          brailleCorto: this.brailleAsiento(asiento, '', ' · si/otro?'),
+          motivo: motivoSeleccion || 'Propuesto el asiento más seguro; espero tu confirmación antes de guiar.',
+        }
       );
       this.ultimoObstaculoClave = obs ? obs.clave : null;
       this.ultimoObstaculoT = ahora;
@@ -191,29 +249,40 @@ export class MotorGuia {
       return;
     }
 
-    // Modo guiado directo
-    this.empezarGuiadoActivo(asiento, esc, ahora, true);
+    this.empezarGuiadoActivo(asiento, esc, ahora, true, motivoSeleccion, obs);
   }
 
-  empezarGuiadoActivo(asiento, esc, ahora, incluirFraseAsiento = false) {
+  empezarGuiadoActivo(asiento, esc, ahora, incluirFraseAsiento = false, motivoSeleccion = null, obsPre = undefined) {
     this.objetivo = asiento;
     this.ultimoVistoT = ahora;
+    this.ultimoFaroT = ahora;
     this.estadoObjetivoPrevio = asiento.estado;
     this.framesOcupado = 0;
     this.setFase('guiando', `Guiando hacia asiento (${direccion(asiento.angulo)}, ${pasos(asiento.distancia)}).`);
 
-    const obs = esc ? obstaculoEnCamino(esc, asiento) : null;
+    const obs = obsPre !== undefined ? obsPre : (esc ? obstaculoEnCamino(esc, asiento) : null);
     const tipo = asiento.estado === 'dudoso' ? 'duda' : 'ok';
+    const avisoObs = obs ? ` Cuidado, hay ${obs.nombre} en el camino: ve ${obs.rodear}.` : '';
 
     if (incluirFraseAsiento) {
-      const avisoObs = obs ? ` Cuidado, hay ${obs.nombre} en el camino: ve ${obs.rodear}.` : '';
-      this.feedback.anunciar(this.fraseAsiento(asiento) + avisoObs, { tipo, prioridad: 'alta', earcon: 'encontrado' });
+      this.feedback.anunciar(this.fraseAsiento(asiento) + avisoObs, {
+        tipo,
+        prioridad: 'alta',
+        earcon: 'encontrado',
+        brailleCorto: this.brailleAsiento(asiento, 'Ir: ', obs ? ` · ${obs.rodear.replace('por la ', '')}` : ''),
+        motivo: motivoSeleccion || 'Guiado directo iniciado hacia el asiento más seguro.',
+      });
     } else {
       const prefijo = asiento.estado === 'dudoso' ? 'Guiando al sitio dudoso, compruébalo al llegar: ' : 'Te guío: ';
-      const avisoObs = obs ? ` Cuidado, hay ${obs.nombre} en el camino: ve ${obs.rodear}.` : '';
       this.feedback.anunciar(
         `${prefijo}${direccion(asiento.angulo)}, ${pasos(asiento.distancia)}.${avisoObs}`,
-        { tipo, prioridad: 'alta', earcon: 'ok' }
+        {
+          tipo,
+          prioridad: 'alta',
+          earcon: 'ok',
+          brailleCorto: this.brailleAsiento(asiento, 'Ir: '),
+          motivo: 'Confirmaste el asiento; activo el seguimiento y el faro estéreo.',
+        }
       );
     }
 
@@ -227,7 +296,9 @@ export class MotorGuia {
       if (this.fase === 'listo' || this.fase === 'pausa' || this.fase === 'llegado') {
         this.iniciarBusqueda();
       } else {
-        this.feedback.anunciar('No hay ningún asiento pendiente de confirmar.', { tipo: 'duda', prioridad: 'normal' });
+        this.feedback.anunciar('No hay ningún asiento pendiente de confirmar.', {
+          tipo: 'duda', prioridad: 'normal', brailleCorto: 'Sin asiento por confirmar',
+        });
       }
       return;
     }
@@ -244,26 +315,37 @@ export class MotorGuia {
         bbox: [...this.objetivo.bbox],
         t: ahora,
       });
-      this.onEscenaLog('Asiento actual descartado por el usuario (deshacer).');
+      this.onEscenaLog('Asiento descartado por el usuario (deshacer, TTL 30 s).');
       this.objetivo = null;
       this.setFase('buscando', 'Sitio descartado. Buscando el siguiente asiento libre…');
 
       if (this.ultimaEscena) {
-        const siguiente = this.elegirAsiento(this.ultimaEscena, ahora);
+        const siguiente = this.elegirAsientoConMotivo(this.ultimaEscena, ahora);
         if (siguiente) {
-          this.proponerOGuiar(siguiente, this.ultimaEscena, ahora);
+          this.proponerOGuiar(
+            siguiente.asiento,
+            this.ultimaEscena,
+            ahora,
+            `Descartaste el anterior (excluido 30 s). ${siguiente.motivo}`,
+            siguiente.obs
+          );
           return;
         }
       }
       this.feedback.anunciar(
-        'Descartado. No veo otro sitio libre ahora mismo; gira despacio a un lado.',
-        { tipo: 'duda', prioridad: 'alta', earcon: 'duda' }
+        'Descartado. No veo otro sitio libre ahora mismo; gira despacio a un lado o di reiniciar.',
+        {
+          tipo: 'duda',
+          prioridad: 'alta',
+          earcon: 'duda',
+          brailleCorto: 'Descartado · gira para buscar',
+          motivo: 'El asiento anterior quedó descartado y no hay otro candidato estable en el encuadre.',
+        }
       );
       this.ultimoAvisoT = ahora;
       return;
     }
 
-    // Si no había objetivo activo, simplemente busca otro
     this.iniciarBusqueda();
   }
 
@@ -275,6 +357,7 @@ export class MotorGuia {
       this.feedback.anunciar(this.fraseAsiento(a) + sufijo, {
         tipo: a.estado === 'dudoso' ? 'duda' : 'ok',
         prioridad: 'alta',
+        brailleCorto: this.brailleAsiento(a),
       });
       this.ultimoAvisoT = ahora;
       return;
@@ -284,19 +367,41 @@ export class MotorGuia {
 
   describirEntorno() {
     if (!this.ultimaEscena) {
-      this.feedback.anunciar('La cámara aún no está activa.', { tipo: 'duda', prioridad: 'alta' });
+      this.feedback.anunciar('La cámara aún no está activa.', {
+        tipo: 'duda', prioridad: 'alta', brailleCorto: 'Camara no activa',
+      });
       return;
     }
     const esc = this.ultimaEscena;
-    const libres = esc.libres.length;
-    const dudosos = esc.dudosos.length;
-    const ocupados = esc.ocupados.length;
-    const partes = [];
-    partes.push(libres === 1 ? '1 sitio libre' : `${libres} sitios libres`);
-    if (dudosos > 0) partes.push(dudosos === 1 ? '1 dudoso' : `${dudosos} dudosos`);
-    partes.push(ocupados === 1 ? '1 ocupado' : `${ocupados} ocupados`);
-    const desc = `Veo ${partes.join(', ')}.`;
-    this.feedback.anunciar(desc, { tipo: libres > 0 ? 'ok' : 'duda', prioridad: 'alta', earcon: 'ok' });
+    if (esc.oscura) {
+      this.feedback.anunciar('No puedo ver bien porque la cámara está muy oscura o tapada.', {
+        tipo: 'aviso', prioridad: 'alta', brailleCorto: 'Camara oscura o tapada',
+      });
+      return;
+    }
+    const l = esc.libres.length;
+    const d = esc.dudosos.length;
+    const o = esc.ocupados.length;
+    const partes = [l === 1 ? '1 sitio libre' : `${l} sitios libres`];
+    if (d > 0) partes.push(d === 1 ? '1 dudoso' : `${d} dudosos`);
+    partes.push(o === 1 ? '1 ocupado' : `${o} ocupados`);
+    this.feedback.anunciar(`Veo ${partes.join(', ')}.`, {
+      tipo: l > 0 ? 'ok' : 'duda',
+      prioridad: 'alta',
+      earcon: 'ok',
+      brailleCorto: `Veo ${l} lib · ${d} dud · ${o} ocu`,
+      motivo: 'Resumen actual de la percepción visual solicitado por voz.',
+    });
+  }
+
+  explicarUltimaDecision() {
+    const explicacion = this.feedback.ultimaDecision || 'Todavía no he tomado ninguna decisión.';
+    this.feedback.anunciar(explicacion, {
+      tipo: 'ok',
+      prioridad: 'alta',
+      earcon: 'ok',
+      brailleCorto: explicacion,
+    });
   }
 
   callar() {
@@ -304,22 +409,30 @@ export class MotorGuia {
     this.objetivo = null;
     this.framesOcupado = 0;
     this.ultimoObstaculoClave = null;
+    this.obstaculoDespejadoDesdeT = 0;
     const enMarcha = this.fase !== 'inactivo';
     this.setFase(
       enMarcha ? 'pausa' : 'inactivo',
       enMarcha ? 'En pausa. Di «¿dónde me siento?» o pulsa Buscar sitio.' : 'Cámara apagada.'
     );
-    this.feedback.mostrarMensajeSilencioso('En pausa. Listo cuando me llames.');
+    this.feedback.mostrarMensajeSilencioso('En pausa. Listo cuando me llames.', 'ok', 'En pausa');
+    this.feedback.registrarMotivo('Has pedido detener el guiado; el sistema queda en pausa.');
   }
 
   vigilarObjetivoEnConfirmacion(esc, ahora) {
     const o = this.objetivo;
     const ocupadoAhora = esc.ocupados.find(a => esMismoAsiento(a, o, esc.W));
+    const umbralOcup = this.modoEstatico ? 1 : CFG.framesOcupadoConfirm;
+
     if (ocupadoAhora) {
       this.framesOcupado++;
-      if (this.framesOcupado >= CFG.framesOcupadoConfirm) {
+      if (this.framesOcupado >= umbralOcup) {
         this.feedback.anunciar('Ese sitio se acaba de ocupar. Te busco otro.', {
-          tipo: 'aviso', prioridad: 'alta', earcon: 'aviso',
+          tipo: 'aviso',
+          prioridad: 'alta',
+          earcon: 'aviso',
+          brailleCorto: 'Sitio ocupado · buscando otro',
+          motivo: 'Detecté una persona ocupando el asiento propuesto durante la confirmación.',
         });
         this.objetivo = null;
         this.framesOcupado = 0;
@@ -331,26 +444,35 @@ export class MotorGuia {
     this.framesOcupado = 0;
     const actualizado = esc.candidatos.find(a => esMismoAsiento(a, o, esc.W));
     if (actualizado) {
-      this.objetivo = actualizado;
+      this.objetivo = suavizarObjetivo(o, actualizado);
       this.ultimoVistoT = ahora;
+      this.onEstadoCambio(this.fase, this.objetivo);
     }
   }
 
   pasoGuiado(esc, ahora) {
     // 1) Sin objetivo: buscar candidato estable
     if (!this.objetivo) {
-      const a = this.elegirAsiento(esc, ahora);
-      if (a) {
-        this.proponerOGuiar(a, esc, ahora);
+      const res = this.elegirAsientoConMotivo(esc, ahora);
+      if (res) {
+        this.proponerOGuiar(res.asiento, esc, ahora, res.motivo, res.obs);
       } else {
         if (!this.avisoBuscandoDado && (ahora - this.inicioBusquedaT > CFG.retardoBuscandoMs)) {
           this.avisoBuscandoDado = true;
-          this.feedback.anunciar('Buscando sitio libre.', { tipo: 'ok', prioridad: 'normal' });
+          this.feedback.anunciar('Buscando sitio libre.', {
+            tipo: 'ok', prioridad: 'normal', brailleCorto: 'Buscando sitio libre…',
+          });
         } else if (ahora - this.inicioBusquedaT > 3200 && ahora - this.ultimoAvisoT > CFG.intervaloSinSitioMs) {
-          const extra = this.descartados.length > 0 ? ' (o di «reiniciar» para volver a considerar sitios descartados)' : '';
+          const extra = this.descartados.length > 0 ? ' o di «reiniciar» para volver a considerar sitios descartados' : '';
           this.feedback.anunciar(
             `No veo sitios libres estables. Gira despacio a un lado y vuelvo a mirar${extra}.`,
-            { tipo: 'duda', prioridad: 'normal', earcon: 'duda' }
+            {
+              tipo: 'duda',
+              prioridad: 'normal',
+              earcon: 'duda',
+              brailleCorto: 'Sin sitio libre · gira despacio',
+              motivo: 'Ningún asiento ha cumplido la estabilidad de 1 s libre en este encuadre.',
+            }
           );
           this.ultimoAvisoT = ahora;
         }
@@ -364,12 +486,17 @@ export class MotorGuia {
     const sigueCandidato = esc.candidatos
       .filter(a => esMismoAsiento(a, o, esc.W))
       .sort((a, b) => Math.abs(a.cx - o.cx) - Math.abs(b.cx - o.cx))[0];
+    const umbralOcup = this.modoEstatico ? 1 : CFG.framesOcupadoConfirm;
 
     if (ocupadoAhora) {
       this.framesOcupado++;
-      if (this.framesOcupado >= CFG.framesOcupadoConfirm) {
+      if (this.framesOcupado >= umbralOcup) {
         this.feedback.anunciar('Ese sitio se ha ocupado. Te busco otro.', {
-          tipo: 'aviso', prioridad: 'alta', earcon: 'aviso',
+          tipo: 'aviso',
+          prioridad: 'alta',
+          earcon: 'aviso',
+          brailleCorto: 'Sitio ocupado · busco otro',
+          motivo: 'Confirmado ocupación del asiento objetivo; recalculo inmediatamente.',
         });
         this.objetivo = null;
         this.framesOcupado = 0;
@@ -383,11 +510,16 @@ export class MotorGuia {
 
     if (!sigueCandidato) {
       if (ahora - this.ultimoVistoT > CFG.perdidaObjetivoMs) {
-        // Si estábamos muy cerca y la silla tocaba el borde inferior, lo más probable es que hayamos llegado
         if (o.distancia <= CFG.distanciaLlegadaClipM && o.tocaBordeInferior) {
           this.feedback.anunciar(
             'Deberías estar junto al asiento. Compruébalo con la mano o el bastón.',
-            { tipo: 'ok', prioridad: 'alta', earcon: 'llegada' }
+            {
+              tipo: 'ok',
+              prioridad: 'alta',
+              earcon: 'llegada',
+              brailleCorto: 'Junto al sitio · comprueba',
+              motivo: 'El asiento desapareció por el borde inferior a menos de 1,6 m (llegada probable).',
+            }
           );
           this.objetivo = null;
           this.setFase('llegado', 'Llegada probable al asiento. Di «otra vez» si necesitas buscar otro.');
@@ -395,7 +527,11 @@ export class MotorGuia {
         }
 
         this.feedback.anunciar('He perdido de vista el sitio. Te busco otro.', {
-          tipo: 'duda', prioridad: 'alta', earcon: 'duda',
+          tipo: 'duda',
+          prioridad: 'alta',
+          earcon: 'duda',
+          brailleCorto: 'Sitio perdido · buscando otro',
+          motivo: 'El asiento salió del encuadre más de 2,2 s.',
         });
         this.objetivo = null;
         this.inicioBusquedaT = ahora;
@@ -405,64 +541,105 @@ export class MotorGuia {
       return;
     }
 
-    // Actualizar seguimiento
     const cambioADudoso = this.estadoObjetivoPrevio === 'libre' && sigueCandidato.estado === 'dudoso';
-    this.objetivo = sigueCandidato;
+    this.objetivo = suavizarObjetivo(o, sigueCandidato);
     this.ultimoVistoT = ahora;
     this.estadoObjetivoPrevio = sigueCandidato.estado;
+    this.onEstadoCambio(this.fase, this.objetivo);
 
-    // Comprobar llegada
-    if (sigueCandidato.distancia <= CFG.distanciaLlegadaM) {
-      const cautela = sigueCandidato.estado === 'dudoso'
+    // Llegada
+    if (this.objetivo.distancia <= CFG.distanciaLlegadaM) {
+      const cautela = this.objetivo.estado === 'dudoso'
         ? 'No estoy seguro de que esté despejado; compruébalo con la mano o el bastón.'
         : 'Compruébalo con la mano o el bastón.';
       this.feedback.anunciar(`Has llegado. El asiento está justo delante de ti. ${cautela}`, {
-        tipo: sigueCandidato.estado === 'dudoso' ? 'duda' : 'ok',
+        tipo: this.objetivo.estado === 'dudoso' ? 'duda' : 'ok',
         prioridad: 'alta',
         earcon: 'llegada',
+        brailleCorto: 'Has llegado · sitio delante',
+        motivo: 'Distancia estimada menor de un paso.',
       });
       this.objetivo = null;
       this.setFase('llegado', 'Asiento alcanzado.');
       return;
     }
 
-    // Regla #1 de la ficha: si pasó a dudoso, avisar explícitamente (nunca afirmar que está libre)
+    // Regla #1: nunca afirmar libre si pasó a dudoso
     if (cambioADudoso) {
       this.feedback.anunciar(
-        `Cuidado, ya no estoy seguro de que el sitio ${direccion(sigueCandidato.angulo)} esté libre. Di «otro» si prefieres cambiar.`,
-        { tipo: 'duda', prioridad: 'alta', earcon: 'duda' }
+        `Cuidado, ya no estoy seguro de que el sitio ${direccion(this.objetivo.angulo)} esté libre. Di «otro» si prefieres cambiar.`,
+        {
+          tipo: 'duda',
+          prioridad: 'alta',
+          earcon: 'duda',
+          brailleCorto: `Dudoso(?) ${direccionCorta(this.objetivo.angulo)} · otro?`,
+          motivo: `El asiento pasó a dudoso (${sigueCandidato.motivo}); aviso de inmediato para evitar falsos positivos.`,
+        }
       );
       this.ultimoAvisoT = ahora;
       return;
     }
 
-    // Comprobar obstáculos en el corredor (actualiza si cambia obstáculo O lado de rodeo)
-    const obs = obstaculoEnCamino(esc, sigueCandidato);
+    // Obstáculos en el corredor + aviso de camino despejado
+    const obs = obstaculoEnCamino(esc, this.objetivo);
     if (obs) {
+      this.obstaculoDespejadoDesdeT = 0;
       const cambioObs = obs.clave !== this.ultimoObstaculoClave;
       const pasoCooldown = (ahora - this.ultimoObstaculoT) > CFG.cooldownObstaculoMs;
-      if (cambioObs && pasoCooldown) {
+      if (cambioObs && (pasoCooldown || !this.ultimoObstaculoClave)) {
+        const ladoCorto = obs.rodear.includes('izquierda') ? 'izq' : 'der';
         this.feedback.anunciar(`Para. Hay ${obs.nombre} en el camino: ve ${obs.rodear}.`, {
-          tipo: 'aviso', prioridad: 'critica', earcon: 'aviso',
+          tipo: 'aviso',
+          prioridad: 'critica',
+          earcon: 'aviso',
+          brailleCorto: `PARA ${obs.nombre.replace(/^un[a]?\s+/,'')} · ve ${ladoCorto}`,
+          motivo: `Detectado obstáculo (${obs.nombre}) dentro del corredor hacia tu asiento.`,
         });
         this.ultimoObstaculoClave = obs.clave;
         this.ultimoObstaculoT = ahora;
         this.ultimoAvisoT = ahora;
         return;
       }
-    } else {
-      this.ultimoObstaculoClave = null;
+    } else if (this.ultimoObstaculoClave) {
+      if (!this.modoEstatico && !this.obstaculoDespejadoDesdeT) {
+        this.obstaculoDespejadoDesdeT = ahora;
+      } else if (this.modoEstatico || (ahora - this.obstaculoDespejadoDesdeT >= CFG.obstaculoDespejadoMs)) {
+        this.ultimoObstaculoClave = null;
+        this.obstaculoDespejadoDesdeT = 0;
+        this.feedback.anunciar(
+          `Camino despejado. Sigue ${direccion(this.objetivo.angulo)}, ${pasos(this.objetivo.distancia)}.`,
+          {
+            tipo: 'ok',
+            prioridad: 'normal',
+            earcon: 'despejado',
+            brailleCorto: `Libre pasillo · ${direccionCorta(this.objetivo.angulo)} ${pasosCortos(this.objetivo.distancia, CFG.pasoM)}`,
+            motivo: 'El obstáculo que bloqueaba tu pasillo se ha retirado.',
+          }
+        );
+        this.ultimoAvisoT = ahora;
+        return;
+      }
     }
 
-    // Recordatorio periódico (respetando "cuándo NO actuar" si hay habla continua en clase)
-    if (!this.modoFoto && (ahora - this.ultimoAvisoT > CFG.intervaloRecordatorioMs)) {
-      const esDudoso = sigueCandidato.estado === 'dudoso';
+    // Faro sonoro estéreo 3D (orientación continua suave sin interrumpir con frases)
+    if (!this.modoEstatico) {
+      const cadencia = Math.max(650, CFG.intervaloFaroMs - Math.max(0, 3 - this.objetivo.distancia) * 180);
+      if (ahora - this.ultimoFaroT >= cadencia) {
+        this.feedback.tocarFaroEstereo(this.objetivo.angulo, this.objetivo.distancia);
+        this.ultimoFaroT = ahora;
+      }
+    }
+
+    // Recordatorio periódico (suprimible por auto-silencio de aula)
+    if (!this.modoEstatico && (ahora - this.ultimoAvisoT > CFG.intervaloRecordatorioMs)) {
+      const esDudoso = this.objetivo.estado === 'dudoso';
       const texto = esDudoso
-        ? `Sigue hacia posible sitio ${direccion(sigueCandidato.angulo)}, ${pasos(sigueCandidato.distancia)}. No estoy seguro.`
-        : `Sigue: ${direccion(sigueCandidato.angulo)}, ${pasos(sigueCandidato.distancia)}.`;
+        ? `Sigue hacia posible sitio ${direccion(this.objetivo.angulo)}, ${pasos(this.objetivo.distancia)}. No estoy seguro.`
+        : `Sigue: ${direccion(this.objetivo.angulo)}, ${pasos(this.objetivo.distancia)}.`;
       this.feedback.anunciar(texto, {
         tipo: esDudoso ? 'duda' : 'ok',
-        prioridad: 'baja', // susceptible de suprimirse por auto-silencio de aula
+        prioridad: 'baja',
+        brailleCorto: this.brailleAsiento(this.objetivo, 'Sigue: '),
       });
       this.ultimoAvisoT = ahora;
     }
@@ -485,13 +662,19 @@ export class MotorGuia {
 
     this.onEscenaLog(`[${origen}] «${limpio}»`);
 
-    // 1) Parar / Callar (máxima prioridad)
+    // 1) Parar / Callar
     if (/\b(calla|callate|para|detente|silencio|stop|cancela|cancelar|basta|salir)\b/.test(t)) {
       this.callar();
       return { accion: 'callar', texto: limpio };
     }
 
-    // 2) Cambio de modo de salida (Modo Aula / Braille vs Modo Voz)
+    // 2) Explicabilidad: «¿por qué?»
+    if (/\b(por que|porque|motivo|explica|razon)\b/.test(t)) {
+      this.explicarUltimaDecision();
+      return { accion: 'explicar', texto: limpio };
+    }
+
+    // 3) Cambio de modo de salida
     if (/\b(modo clase|modo aula|braille|discreto|sin voz|solo vibracion)\b/.test(t)) {
       if (onCambioModo) onCambioModo('aula');
       return { accion: 'modo_aula', texto: limpio };
@@ -501,7 +684,7 @@ export class MotorGuia {
       return { accion: 'modo_voz', texto: limpio };
     }
 
-    // 3) Confirmación cuando hay un asiento propuesto
+    // 4) Confirmación cuando hay asiento propuesto
     if (this.fase === 'confirmando') {
       if (/\b(si|vale|adelante|guiame|guia|vamos|confirma|confirmar|ok|de acuerdo|claro|perfecto)\b/.test(t)) {
         this.confirmarObjetivo();
@@ -513,42 +696,40 @@ export class MotorGuia {
       }
     }
 
-    // 4) Deshacer / cambiar a otro sitio (en cualquier momento)
+    // 5) Deshacer / cambiar de asiento
     if (/\b(otro sitio|otro asiento|otro|siguiente|ese no|deshacer|cambia|cambiar|ignora|descarta)\b/.test(t)) {
       this.descartarYBuscarOtro();
       return { accion: 'deshacer', texto: limpio };
     }
 
-    // 5) Reiniciar descartados
+    // 6) Reiniciar descartados
     if (/\b(reinicia|reiniciar|reset|todos)\b/.test(t)) {
       this.iniciarBusqueda({ limpiarDescartados: true });
       return { accion: 'reiniciar', texto: limpio };
     }
 
-    // 6) Consultar qué percibe el sistema (estado perceptible bajo demanda)
+    // 7) Consultar entorno
     if (/\b(estado|que ves|cuantos|alrededor|que hay|resumen)\b/.test(t)) {
       this.describirEntorno();
       return { accion: 'estado', texto: limpio };
     }
 
-    // 7) Repetir indicación
+    // 8) Repetir indicación
     if (/\b(otra vez|repite|repetir|de nuevo|como|perdona)\b/.test(t)) {
       this.repetirUltimaIndicacion();
       return { accion: 'repetir', texto: limpio };
     }
 
-    // 8) Buscar asiento (comando principal)
+    // 9) Buscar asiento
     if (/\b(donde|sitio|asiento|silla|sentar|siento|sentarme|buscar|busca|libre|guiame|guia)\b/.test(t)) {
       this.iniciarBusqueda();
       return { accion: 'buscar', texto: limpio };
     }
 
-    // En modo escucha continua (VAD), si alguien habla de otra cosa en clase no molestamos con errores constantes.
-    // Solo respondemos "no te he entendido" si vino por PTT/teclado o si estamos esperando confirmación.
     if (origen !== 'vad' || this.fase === 'confirmando') {
       this.feedback.anunciar(
-        `No entendí «${limpio}». Puedes decir: dónde me siento, sí, otro sitio, qué ves, modo aula o calla.`,
-        { tipo: 'duda', prioridad: 'alta', earcon: 'duda' }
+        `No entendí «${limpio}». Puedes decir: dónde me siento, sí, otro sitio, qué ves, por qué, modo aula o calla.`,
+        { tipo: 'duda', prioridad: 'alta', earcon: 'duda', brailleCorto: 'Comando no entendido' }
       );
     }
     return { accion: 'desconocido', texto: limpio };

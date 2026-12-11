@@ -1,54 +1,65 @@
 /*
  * Configuración central y persistencia local (todo en el dispositivo).
- * Rol Percepción: ajusta umbrales de detección, estabilidad y geometría.
- * Rol Interacción: ajusta intervalos de voz, silencio en aula y autonomía.
+ * Rol Percepción (Javier): umbrales de detección, estabilidad, suavizado y geometría.
+ * Rol Interacción (Martín): voz, faro estéreo, Braille 40 celdas, silencio en aula y autonomía.
  */
 
-export const CFG = {
+export const CFG_DEFAULT = {
   // Detección COCO-SSD
   minScore: 0.35,             // confianza mínima para considerar una detección
   scoreSeguro: 0.60,          // por debajo => asiento "dudoso" ("no estoy seguro")
   solapePersona: 0.25,        // fracción del asiento cubierta por una persona => ocupado
   solapeObjeto: 0.28,         // mochila/bolso encima => dudoso
 
-  // Estabilidad temporal (gestión de falsos positivos y falsos negativos)
+  // Estabilidad temporal y suavizado (falsos positivos y falsos negativos)
   ventanaEstableMs: 1000,     // el asiento debe verse libre al menos 1 s
   fraccionEstable: 0.70,      // ...en >= 70 % de los fotogramas de esa ventana
   minFramesEstable: 3,        // mínimo de fotogramas antes de confirmar estabilidad
   framesOcupadoConfirm: 3,    // fotogramas seguidos ocupado antes de abortar guiado
   perdidaObjetivoMs: 2200,    // tiempo tolerado sin ver el objetivo antes de rebuscar
   ttlDescartadoMs: 30000,     // tiempo que un asiento rechazado ("otro sitio") queda excluido
+  emaAlpha: 0.38,             // suavizado exponencial de ángulo/distancia durante el guiado
 
-  // Geometría (modelo pinhole con adaptación automático vertical/horizontal)
+  // Geometría (modelo pinhole con adaptación automática vertical/apaisada)
   fovHorizontal: 62,          // grados en orientación apaisada (W >= H)
   fovVertical: 46,            // grados en orientación apaisada
   alturaSillaM: 0.85,         // altura típica de silla de aula (m)
-  anchoSillaM: 0.50,          // ancho típico de silla (fallback si está parcialmente oculta por mesa)
+  anchoSillaM: 0.50,          // ancho típico de silla (mitigación si mesa tapa las patas)
   pasoM: 0.70,                // longitud aproximada de un paso
   distanciaLlegadaM: 0.90,    // distancia para anunciar llegada
   distanciaLlegadaClipM: 1.6, // si desaparece abajo estando más cerca de esto => llegada probable
   anchoPasillo: 0.09,         // medio ancho del corredor hacia el asiento (fracción de W)
+  penalizacionObstaculoM: 1.4,// coste extra (m) al puntuar un asiento con obstáculo en el camino
 
   // Calidad de imagen (estado perceptible si la cámara está tapada o muy oscura)
   brilloMinimo: 24,           // luma media [0..255] por debajo de la cual avisamos
   framesOscuroConfirm: 8,
 
-  // Ritmo de avisos (evitar sobrecarga cognitiva / pesadez)
-  intervaloBucleMs: 150,
-  intervaloRecordatorioMs: 5500,
+  // Rendimiento y ritmo de avisos
+  intervaloBucleMs: 160,      // escritorio (~6 FPS)
+  intervaloBucleMovilMs: 280, // modo ligero/móvil (~3.5 FPS)
+  intervaloRecordatorioMs: 6000,
   intervaloSinSitioMs: 6500,
   cooldownObstaculoMs: 2200,
+  obstaculoDespejadoMs: 1300, // tiempo libre tras un obstáculo para anunciar "camino despejado"
   retardoBuscandoMs: 650,     // solo decir "Buscando sitio" si tarda en aparecer uno estable
+  intervaloFaroMs: 1200,      // cadencia base del faro sonoro estéreo
 
   // Audio / Whisper / Silencio en aula ("cuándo NO actuar")
-  vadUmbralRms: 0.022,        // energía RMS para inicio de comando de voz
+  vadUmbralRms: 0.022,        // energía RMS mínima para iniciar comando de voz
   vadSilencioMs: 700,         // silencio para cerrar una locución
-  vadMinHablaMs: 350,         // duración mínima para evitar clics/golpes
+  vadMinHablaMs: 320,         // duración mínima para filtrar golpes/clics
   vadMaxHablaMs: 5000,        // duración máxima de un comando
-  pausaPostTtsMs: 400,        // margen anti-eco tras terminar de hablar el asistente
+  pausaPostTtsMs: 420,        // margen anti-eco tras terminar de hablar el asistente
   hablaAmbienteUmbral: 0.026, // energía de voz ambiente sostenida en el aula
   hablaAmbienteVentanaMs: 2500,
 };
+
+export const CFG = { ...CFG_DEFAULT };
+
+export function restaurarCFG() {
+  Object.assign(CFG, CFG_DEFAULT);
+}
 
 export const ASIENTOS = new Set(['chair', 'couch', 'bench']);
 export const OBJETOS_EN_ASIENTO = new Set(['backpack', 'handbag', 'suitcase']);
@@ -68,26 +79,40 @@ export const NOMBRES = {
   'potted plant': 'una planta',
 };
 
-const STORAGE_KEY = 'donde_me_siento_prefs_v2';
+export function esDispositivoMovil() {
+  if (typeof navigator === 'undefined') return false;
+  return /Android|iPhone|iPad|iPod|Mobi/i.test(navigator.userAgent || '') ||
+    (typeof window !== 'undefined' && window.innerWidth < 760);
+}
 
-export const PREFS_DEFAULT = {
-  velocidad: 1.25,
-  tono: 1.0,
-  voz: '',
-  vibrar: true,
-  tonos: true,
-  modoSalida: 'voz',          // 'voz' (auricular) | 'aula' (braille + vibración + tonos, sin TTS)
-  autoSilencioAula: true,     // suprime recordatorios TTS si detecta habla continua en el aula
-  autonomia: 'confirmar',     // 'confirmar' (Nivel Avanzado) | 'directo'
-  modoMicro: 'vad',           // 'vad' (escucha continua) | 'ptt' (pulsar para hablar)
-};
+const STORAGE_KEY = 'donde_me_siento_prefs_v3';
+
+export function crearPrefsDefault() {
+  const movil = esDispositivoMovil();
+  return {
+    velocidad: 1.25,
+    tono: 1.0,
+    voz: '',
+    vibrar: true,
+    tonos: true,
+    faroEstereo: true,          // pulso sonoro estéreo paneado hacia el asiento en auriculares
+    brailleCompacto: true,      // en Modo Aula, compacta mensajes a <= 40 celdas para línea Braille
+    modoSalida: 'voz',          // 'voz' (auricular) | 'aula' (braille + vibración + tonos, sin TTS)
+    autoSilencioAula: true,     // suprime recordatorios TTS si detecta habla continua en el aula
+    autonomia: 'confirmar',     // 'confirmar' (Nivel Avanzado) | 'directo'
+    modoMicro: movil ? 'ptt' : 'vad', // en móvil arranca en PTT para máximo rendimiento/fiabilidad
+    modoLigero: movil,          // 640x480 y pausa de visión durante Whisper
+    ruidoBaseRms: 0.008,        // calibrado dinámicamente para el ruido del aula/feria
+  };
+}
 
 export function cargarPrefs() {
+  const base = crearPrefsDefault();
   try {
     const raw = localStorage.getItem(STORAGE_KEY);
-    return raw ? { ...PREFS_DEFAULT, ...JSON.parse(raw) } : { ...PREFS_DEFAULT };
+    return raw ? { ...base, ...JSON.parse(raw) } : base;
   } catch {
-    return { ...PREFS_DEFAULT };
+    return base;
   }
 }
 
@@ -95,6 +120,6 @@ export function guardarPrefs(prefs) {
   try {
     localStorage.setItem(STORAGE_KEY, JSON.stringify(prefs));
   } catch {
-    // Modo privado o cuota agotada: ignorar sin romper el flujo
+    // Modo privado o cuota agotada: ignorar
   }
 }

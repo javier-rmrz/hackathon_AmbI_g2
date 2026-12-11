@@ -1,5 +1,5 @@
 /*
- * Percepción visual en el dispositivo (COCO-SSD + geometría + estabilidad temporal).
+ * Percepción visual en el dispositivo (COCO-SSD + geometría + estabilidad + ruta segura).
  * Rol Percepción (Javier): qué entra al modelo, qué sale, umbrales y estimación espacial.
  * Ningún fotograma sale del navegador.
  */
@@ -59,7 +59,7 @@ export function iou(a, b) {
 }
 
 // Ángulo horizontal y distancia aproximada con corrección por orientación (vertical/apaisada)
-// y mitigación básica cuando una mesa oculta la parte inferior de la silla.
+// y mitigación cuando una mesa oculta la parte inferior de la silla.
 export function situar(bbox, W, H) {
   const [x, y, w, h] = bbox;
   const esVertical = H > W;
@@ -76,14 +76,14 @@ export function situar(bbox, W, H) {
   const distPorAltura = (CFG.alturaSillaM * fy) / Math.max(h, 1);
   const distPorAncho = (CFG.anchoSillaM * fx) / Math.max(w, 1);
 
-  // Si la relación aspecto es muy chata (h < 0.85 * w), es muy probable que una mesa tape las patas:
-  // promediamos altura y ancho para no sobrestimar el doble la distancia.
+  // Si la caja es muy achatada (h < 0.85 * w), suele haber una mesa tapando las patas:
+  // promediamos altura y ancho para no sobrestimar el doble los pasos.
   const parcialmenteOculta = h < w * 0.85;
   const distancia = parcialmenteOculta
     ? Math.min(distPorAltura, (distPorAltura + distPorAncho) / 2)
     : distPorAltura;
 
-  const tocaBordeInferior = (y + h) >= H * 0.94;
+  const tocaBordeInferior = (y + h) >= H * 0.93;
 
   return {
     cx,
@@ -93,6 +93,17 @@ export function situar(bbox, W, H) {
     distancia,
     parcialmenteOculta,
     tocaBordeInferior,
+  };
+}
+
+// Suavizado exponencial (EMA) para estabilizar ángulo y distancia durante el seguimiento
+export function suavizarObjetivo(previo, actual) {
+  if (!previo) return actual;
+  const a = CFG.emaAlpha;
+  return {
+    ...actual,
+    angulo: previo.angulo * (1 - a) + actual.angulo * a,
+    distancia: previo.distancia * (1 - a) + actual.distancia * a,
   };
 }
 
@@ -142,7 +153,7 @@ export function analizarEscena(preds, W, H, brillo = 128) {
     };
   });
 
-  // Obstáculos: personas, mesas, mochilas y TAMBIÉN otras sillas (filtraremos la objetivo al trazar corredor)
+  // Obstáculos: personas, mesas, mochilas y otras sillas (filtraremos la silla objetivo al trazar corredor)
   const obstaculos = preds
     .filter(p => OBSTACULOS_BASE.has(p.class) || p.class === 'chair' || p.class === 'couch')
     .map(p => ({ ...p, base: p.bbox[1] + p.bbox[3], cx: p.bbox[0] + p.bbox[2] / 2 }));
@@ -177,9 +188,7 @@ export function estaDescartado(asiento, descartados, W, ahora) {
   return descartados.some(d => (ahora - d.t < CFG.ttlDescartadoMs) && esMismoAsiento(asiento, d, W));
 }
 
-// Comprueba estabilidad temporal:
-// - Si soloSeguro=true, exige que haya sido 'libre' (no dudoso) en >= 70% de la ventana.
-// - Si soloSeguro=false (fallback para dudosos), admite cualquier candidato no ocupado.
+// Estabilidad temporal: exige presencia consistente durante 1 s (>= 70% de los frames)
 export function esEstable(asiento, historial, W, ahora, soloSeguro = true) {
   const ventana = historial.filter(f => ahora - f.t <= CFG.ventanaEstableMs);
   if (ventana.length < CFG.minFramesEstable) return false;
@@ -193,7 +202,6 @@ export function esEstable(asiento, historial, W, ahora, soloSeguro = true) {
 }
 
 // Primer obstáculo en el corredor entre la persona (abajo, centro) y el asiento objetivo.
-// Ahora también contempla otras sillas en el camino (excluyendo la propia silla objetivo).
 export function obstaculoEnCamino(esc, objetivo) {
   const { W, H } = esc;
   const x0 = W / 2;
@@ -204,7 +212,6 @@ export function obstaculoEnCamino(esc, objetivo) {
 
   let peor = null;
   for (const o of esc.obstaculos) {
-    // Excluir la propia silla objetivo o algo que esté más lejos que ella
     if (o.base <= y1 + 0.03 * H) continue;
     if (objetivo.bbox && iou(o.bbox, objetivo.bbox) > 0.35) continue;
     if (objetivo.bbox && areaInterseccion(o.bbox, objetivo.bbox) > 0.5 * o.bbox[2] * o.bbox[3]) continue;
@@ -230,4 +237,11 @@ export function obstaculoEnCamino(esc, objetivo) {
     clave: `${nombre}|${rodear}`,
     bbox: peor.bbox,
   };
+}
+
+// Calcula coste de seguridad de un candidato: prioriza caminos despejados frente a caminos bloqueados
+export function puntuarCandidato(esc, asiento) {
+  const obs = obstaculoEnCamino(esc, asiento);
+  const coste = asiento.distancia + (obs ? CFG.penalizacionObstaculoM : 0);
+  return { asiento, obs, coste };
 }

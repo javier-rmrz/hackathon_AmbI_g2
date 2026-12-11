@@ -1,6 +1,6 @@
 /*
- * Señal 2: Captura de micrófono en local + VAD + Pulsar para hablar (PTT)
- * + Detector de habla ambiente en el aula ("cuándo NO actuar").
+ * Señal 2: Captura de micrófono en local + VAD adaptativo + Calibración de ruido del aula
+ * + Pulsar para hablar (PTT) + Detector de habla ambiente ("cuándo NO actuar").
  *
  * Todo el audio se remuestrea a 16 kHz mono en el navegador y se envía al Web Worker de Whisper.
  * Ningún dato de micrófono sale del dispositivo.
@@ -10,7 +10,6 @@ import { CFG } from './config.js';
 
 const TARGET_SR = 16000;
 
-// Remuestreo lineal ligero a 16 kHz mono
 function remuestrearA16k(samples, sampleRateOrigen) {
   if (sampleRateOrigen === TARGET_SR) return samples;
   const ratio = sampleRateOrigen / TARGET_SR;
@@ -43,7 +42,22 @@ function calcularRms(buf) {
   return Math.sqrt(sum / Math.max(buf.length, 1));
 }
 
-// AudioWorklet inline para evitar problemas de ruta en subcarpetas o GitHub Pages
+export function calcularUmbralesDesdeRuido(muestrasRms) {
+  if (!muestrasRms || muestrasRms.length === 0) {
+    return {
+      ruidoBase: 0.008,
+      vadUmbral: CFG.vadUmbralRms,
+      hablaUmbral: CFG.hablaAmbienteUmbral,
+    };
+  }
+  const ordenadas = [...muestrasRms].sort((a, b) => a - b);
+  const p80 = ordenadas[Math.min(ordenadas.length - 1, Math.floor(ordenadas.length * 0.8))];
+  const ruidoBase = Math.max(0.004, p80);
+  const vadUmbral = Math.min(0.11, Math.max(0.015, ruidoBase * 2.4));
+  const hablaUmbral = Math.min(0.095, Math.max(0.018, ruidoBase * 2.0));
+  return { ruidoBase, vadUmbral, hablaUmbral };
+}
+
 const WORKLET_CODE = `
 class CapturaPCMProcessor extends AudioWorkletProcessor {
   process(inputs) {
@@ -79,13 +93,14 @@ export class ControladorWhisper {
     this.modeloListo = false;
     this.transcribiendo = false;
     this.microActivo = false;
+    this.ultimoMsTranscripcion = 0;
 
     this.audioCtx = null;
     this.stream = null;
     this.sourceNode = null;
     this.processorNode = null;
 
-    // Estado VAD + Pre-roll (para no cortar la primera sílaba)
+    // Estado VAD + Pre-roll
     this.preRoll = [];
     this.preRollSamples = 0;
     this.grabandoVad = false;
@@ -97,9 +112,27 @@ export class ControladorWhisper {
     this.prevHablandoSistema = false;
     this.seqId = 0;
 
-    // Monitor de habla continua en el aula (para decidir cuándo NO hablar)
-    this.historialAmbiente = []; // [{t, activo}]
+    // Calibración de ruido de aula/feria
+    this.calibrando = false;
+    this.muestrasCalibracion = [];
+
+    // Monitor de habla continua en el aula (real o simulado en pruebas)
+    this.historialAmbiente = [];
     this.hablaAmbienteActiva = false;
+    this.hablaAmbienteSimulada = false;
+  }
+
+  estaTranscribiendo() {
+    return this.transcribiendo;
+  }
+
+  simularHablaAmbiente(activa) {
+    this.hablaAmbienteSimulada = Boolean(activa);
+    this.onHablaAmbiente(this.hayHablaAmbiente());
+  }
+
+  hayHablaAmbiente() {
+    return this.hablaAmbienteSimulada || this.hablaAmbienteActiva;
   }
 
   iniciarWorker() {
@@ -124,6 +157,7 @@ export class ControladorWhisper {
         this.onEstado('Transcribiendo comando en local…', 'procesando');
       } else if (msg.tipo === 'resultado') {
         this.transcribiendo = false;
+        this.ultimoMsTranscripcion = msg.ms || 0;
         this.onEstado(this.microActivo ? 'Micrófono activo (Whisper local).' : 'Whisper local listo.', 'listo');
         if (msg.texto) {
           this.onTranscripcion(msg.texto, msg.origen || 'vad', msg.ms);
@@ -159,7 +193,6 @@ export class ControladorWhisper {
       }
       this.sourceNode = this.audioCtx.createMediaStreamSource(this.stream);
 
-      // Intentar AudioWorklet moderno; fallback a ScriptProcessor si el navegador no lo soporta
       if (this.audioCtx.audioWorklet) {
         const blob = new Blob([WORKLET_CODE], { type: 'application/javascript' });
         const url = URL.createObjectURL(blob);
@@ -168,7 +201,6 @@ export class ControladorWhisper {
           this.processorNode = new AudioWorkletNode(this.audioCtx, 'captura-pcm-processor');
           this.processorNode.port.onmessage = (ev) => this.procesarChunk(ev.data);
           this.sourceNode.connect(this.processorNode);
-          // Conectar a destino en silencio para mantener el grafo vivo en todos los navegadores
           const gananciaCero = this.audioCtx.createGain();
           gananciaCero.gain.value = 0;
           this.processorNode.connect(gananciaCero);
@@ -197,7 +229,7 @@ export class ControladorWhisper {
       );
       return true;
     } catch (e) {
-      this.onEstado(`No se pudo abrir el micrófono (${e.name}). Puedes usar teclado o el simulador de comandos.`, 'error');
+      this.onEstado(`No se pudo abrir el micrófono (${e.name}). Puedes usar teclado o el simulador.`, 'error');
       return false;
     }
   }
@@ -206,11 +238,12 @@ export class ControladorWhisper {
     this.microActivo = false;
     this.grabandoVad = false;
     this.grabandoPtt = false;
+    this.calibrando = false;
     this.chunksGrabacion = [];
     this.preRoll = [];
     this.preRollSamples = 0;
     this.hablaAmbienteActiva = false;
-    this.onHablaAmbiente(false);
+    this.onHablaAmbiente(this.hablaAmbienteSimulada);
     this.onNivelAudio(0, false);
 
     try { this.processorNode?.disconnect(); } catch {}
@@ -223,6 +256,28 @@ export class ControladorWhisper {
     this.stream = null;
     this.audioCtx = null;
     this.onEstado('Micrófono apagado.', 'inactivo');
+  }
+
+  // Mide 1,5 s del ruido base del aula/feria y ajusta automáticamente los umbrales de VAD y aula
+  async calibrarRuidoAmbiente(duracionMs = 1500) {
+    if (!this.microActivo) return null;
+    this.calibrando = true;
+    this.grabandoVad = false;
+    this.chunksGrabacion = [];
+    this.muestrasCalibracion = [];
+    this.onEstado('Calibrando ruido del aula (1,5 s en silencio)…', 'cargando');
+
+    await new Promise(r => setTimeout(r, duracionMs));
+
+    this.calibrando = false;
+    const res = calcularUmbralesDesdeRuido(this.muestrasCalibracion);
+    CFG.vadUmbralRms = res.vadUmbral;
+    CFG.hablaAmbienteUmbral = res.hablaUmbral;
+    this.onEstado(
+      `Ruido calibrado (umbral voz ${(res.vadUmbral * 100).toFixed(1)} %). Micrófono activo.`,
+      this.modeloListo ? 'listo' : 'cargando'
+    );
+    return res;
   }
 
   iniciarPtt() {
@@ -249,10 +304,6 @@ export class ControladorWhisper {
     this.enviarATranscribir(chunks, 'ptt');
   }
 
-  hayHablaAmbiente() {
-    return this.hablaAmbienteActiva;
-  }
-
   procesarChunk(chunkOriginal) {
     if (!this.microActivo || !this.audioCtx) return;
 
@@ -260,7 +311,6 @@ export class ControladorWhisper {
     const sr = this.audioCtx.sampleRate;
     const rms = calcularRms(chunkOriginal);
 
-    // Anti-eco: ignorar VAD mientras el asistente habla + margen post-TTS
     const hablandoSistema = this.estaHablandoSistema();
     if (this.prevHablandoSistema && !hablandoSistema) {
       this.finTtsT = ahora;
@@ -270,7 +320,12 @@ export class ControladorWhisper {
 
     this.onNivelAudio(rms, this.grabandoVad || this.grabandoPtt);
 
-    // Mantener pre-roll (~250 ms) para no cortar el principio de la palabra
+    if (this.calibrando) {
+      if (!enGuardiaEco) this.muestrasCalibracion.push(rms);
+      return;
+    }
+
+    // Pre-roll (~280 ms) para no cortar la primera sílaba
     this.preRoll.push(chunkOriginal);
     this.preRollSamples += chunkOriginal.length;
     const maxPreRoll = Math.round(sr * 0.28);
@@ -279,7 +334,7 @@ export class ControladorWhisper {
       this.preRollSamples -= viejo.length;
     }
 
-    // Monitor de habla ambiente en el aula (solo cuando el sistema no está hablando)
+    // Monitor de habla ambiente en el aula
     if (!enGuardiaEco) {
       this.historialAmbiente.push({ t: ahora, activo: rms > CFG.hablaAmbienteUmbral });
       this.historialAmbiente = this.historialAmbiente.filter(x => ahora - x.t <= CFG.hablaAmbienteVentanaMs);
@@ -288,7 +343,7 @@ export class ControladorWhisper {
         const nuevoEstado = ratio >= 0.60;
         if (nuevoEstado !== this.hablaAmbienteActiva) {
           this.hablaAmbienteActiva = nuevoEstado;
-          this.onHablaAmbiente(nuevoEstado);
+          this.onHablaAmbiente(this.hayHablaAmbiente());
         }
       }
     }
@@ -302,7 +357,6 @@ export class ControladorWhisper {
       return;
     }
 
-    // Si estamos en modo PTT o esperando modelo/transcripción/anti-eco, no disparar VAD
     if (this.getModoMicro() !== 'vad' || !this.modeloListo || this.transcribiendo || enGuardiaEco) {
       if (this.grabandoVad && enGuardiaEco) {
         this.grabandoVad = false;

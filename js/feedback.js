@@ -1,17 +1,33 @@
 /*
  * Respuesta perceptible multimodal (Rol Interacción — Martín):
  *   1. Voz corta por auricular (Web Speech API, priorizando voces locales)
- *   2. Tonos suaves / earcons (Web Audio API) que no tapan sonidos del entorno
- *   3. Salida limpia para lector de pantalla y línea braille (aria-live sin spam)
- *   4. Vibración diferenciada por tipo de aviso
+ *   2. Faro sonoro estéreo 3D (StereoPannerNode) para orientar sin tapar el entorno
+ *   3. Tonos suaves / earcons diferenciados (Web Audio API)
+ *   4. Salida limpia para lector de pantalla y línea Braille de 40 celdas (aria-live sin spam)
  *   5. Modo Aula (discreto / Braille sin voz) + auto-silencio cuando alguien habla en clase
+ *   6. Trazabilidad de decisiones («¿por qué actuó / calló?»)
  */
 
+import { aBrailleUnicode, ajustar40Celdas, CELDAS_BRAILLE } from './braille.js';
+
 export class GestorFeedback {
-  constructor({ elEstado, elMensaje, elBraille, selVoz, getPrefs, hayHablaAmbiente }) {
+  constructor({
+    elEstado,
+    elMensaje,
+    elBraille,
+    elBrailleDots,
+    elBrailleCount,
+    elMotivo,
+    selVoz,
+    getPrefs,
+    hayHablaAmbiente,
+  }) {
     this.elEstado = elEstado;
     this.elMensaje = elMensaje;
     this.elBraille = elBraille;
+    this.elBrailleDots = elBrailleDots;
+    this.elBrailleCount = elBrailleCount;
+    this.elMotivo = elMotivo;
     this.selVoz = selVoz;
     this.getPrefs = getPrefs;
     this.hayHablaAmbiente = hayHablaAmbiente || (() => false);
@@ -19,6 +35,7 @@ export class GestorFeedback {
     this.vozEs = null;
     this.ultimoEstadoTexto = '';
     this.ultimaFrase = '';
+    this.ultimaDecision = 'Aún no se ha tomado ninguna decisión.';
     this.hablando = false;
     this.audioCtx = null;
 
@@ -28,10 +45,17 @@ export class GestorFeedback {
     }
   }
 
+  asegurarAudioCtx() {
+    const AudioCtx = window.AudioContext || window.webkitAudioContext;
+    if (!AudioCtx) return null;
+    if (!this.audioCtx) this.audioCtx = new AudioCtx();
+    if (this.audioCtx.state === 'suspended') this.audioCtx.resume();
+    return this.audioCtx;
+  }
+
   cargarVoces() {
     const todas = window.speechSynthesis.getVoices();
     const vocesEs = todas.filter(v => v.lang.toLowerCase().startsWith('es'));
-    // Ordenar poniendo primero las voces locales (privacidad / latencia cero)
     vocesEs.sort((a, b) => Number(b.localService) - Number(a.localService));
 
     const prefs = this.getPrefs();
@@ -72,7 +96,7 @@ export class GestorFeedback {
     }
   }
 
-  // Solo actualiza aria-live="polite" cuando el texto semántico realmente cambia (cero spam a 6 Hz)
+  // Solo actualiza aria-live="polite" cuando el texto semántico realmente cambia (cero spam)
   actualizarEstado(texto) {
     const nuevo = 'Estado: ' + texto;
     if (nuevo === this.ultimoEstadoTexto) return;
@@ -80,13 +104,43 @@ export class GestorFeedback {
     this.elEstado.textContent = nuevo;
   }
 
-  mostrarMensajeSilencioso(texto, tipo = 'ok') {
-    this.ultimaFrase = texto;
-    this.elMensaje.textContent = texto;
-    this.elMensaje.className = 'mensaje' + (tipo === 'duda' ? ' duda' : tipo === 'aviso' ? ' aviso' : '');
-    if (this.elBraille) {
-      this.elBraille.textContent = texto;
+  registrarMotivo(motivo) {
+    if (!motivo) return;
+    this.ultimaDecision = motivo;
+    if (this.elMotivo) {
+      this.elMotivo.textContent = motivo;
     }
+  }
+
+  actualizarVistaBraille(textoParaBraille) {
+    const limpio = String(textoParaBraille || '').trim();
+    if (this.elBraille) {
+      this.elBraille.textContent = limpio;
+    }
+    if (this.elBrailleDots) {
+      this.elBrailleDots.textContent = aBrailleUnicode(limpio, CELDAS_BRAILLE);
+    }
+    if (this.elBrailleCount) {
+      const n = limpio.length;
+      this.elBrailleCount.textContent = `${n}/${CELDAS_BRAILLE} celdas`;
+      this.elBrailleCount.className = n <= CELDAS_BRAILLE ? 'braille-count ok' : 'braille-count warn';
+    }
+  }
+
+  mostrarMensajeSilencioso(texto, tipo = 'ok', textoBraille = null) {
+    this.ultimaFrase = texto;
+    const prefs = this.getPrefs();
+    const usarCompacto = prefs.modoSalida === 'aula' && prefs.brailleCompacto && textoBraille;
+    const salidaAccesible = usarCompacto ? ajustar40Celdas(textoBraille) : texto;
+
+    this.elMensaje.textContent = salidaAccesible;
+    this.elMensaje.className = 'mensaje' + (
+      tipo === 'duda' ? ' duda'
+      : tipo === 'aviso' ? ' aviso'
+      : tipo === 'confirmar' ? ' confirmar'
+      : ''
+    );
+    this.actualizarVistaBraille(textoBraille ? ajustar40Celdas(textoBraille) : salidaAccesible);
   }
 
   // Tonos breves no intrusivos con Web Audio API (earcons)
@@ -94,21 +148,20 @@ export class GestorFeedback {
     const prefs = this.getPrefs();
     if (!prefs.tonos) return;
     try {
-      const AudioCtx = window.AudioContext || window.webkitAudioContext;
-      if (!this.audioCtx) this.audioCtx = new AudioCtx();
-      if (this.audioCtx.state === 'suspended') this.audioCtx.resume();
+      const ctx = this.asegurarAudioCtx();
+      if (!ctx) return;
 
-      const now = this.audioCtx.currentTime;
+      const now = ctx.currentTime;
       const nota = (freq, inicio, dur, vol = 0.08, onda = 'sine') => {
-        const osc = this.audioCtx.createOscillator();
-        const gain = this.audioCtx.createGain();
+        const osc = ctx.createOscillator();
+        const gain = ctx.createGain();
         osc.type = onda;
         osc.frequency.setValueAtTime(freq, now + inicio);
         gain.gain.setValueAtTime(0.001, now + inicio);
         gain.gain.exponentialRampToValueAtTime(vol, now + inicio + 0.015);
         gain.gain.exponentialRampToValueAtTime(0.001, now + inicio + dur);
         osc.connect(gain);
-        gain.connect(this.audioCtx.destination);
+        gain.connect(ctx.destination);
         osc.start(now + inicio);
         osc.stop(now + inicio + dur + 0.02);
       };
@@ -122,6 +175,9 @@ export class GestorFeedback {
         nota(523.25, 0, 0.08, 0.07);
         nota(659.25, 0.08, 0.08, 0.07);
         nota(783.99, 0.16, 0.16, 0.08);
+      } else if (tipo === 'despejado') {
+        nota(440, 0, 0.07, 0.06);
+        nota(587.33, 0.08, 0.10, 0.06);
       } else if (tipo === 'aviso') {
         nota(280, 0, 0.12, 0.10, 'triangle');
         nota(220, 0.14, 0.16, 0.10, 'triangle');
@@ -136,6 +192,48 @@ export class GestorFeedback {
     }
   }
 
+  // Faro sonoro estéreo 3D: orienta hacia el asiento en auriculares sin tapar el aula
+  tocarFaroEstereo(angulo, distancia) {
+    const prefs = this.getPrefs();
+    if (!prefs.faroEstereo || prefs.modoSalida === 'aula' || this.estaHablando()) return;
+    if (prefs.autoSilencioAula && this.hayHablaAmbiente()) return;
+
+    try {
+      const ctx = this.asegurarAudioCtx();
+      if (!ctx) return;
+
+      const panVal = Math.max(-1, Math.min(1, angulo / 32));
+      const centrado = Math.abs(angulo) < 8;
+      const prox = Math.max(0, Math.min(1, 1 - (distancia - 0.8) / 4.5));
+      const freq = centrado ? 540 + prox * 120 : 370 + prox * 70;
+
+      const now = ctx.currentTime;
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = centrado ? 'sine' : 'triangle';
+      osc.frequency.setValueAtTime(freq, now);
+
+      gain.gain.setValueAtTime(0.001, now);
+      gain.gain.exponentialRampToValueAtTime(centrado ? 0.055 : 0.045, now + 0.015);
+      gain.gain.exponentialRampToValueAtTime(0.001, now + 0.11);
+
+      osc.connect(gain);
+      if (typeof ctx.createStereoPanner === 'function') {
+        const panner = ctx.createStereoPanner();
+        panner.pan.setValueAtTime(panVal, now);
+        gain.connect(panner);
+        panner.connect(ctx.destination);
+      } else {
+        gain.connect(ctx.destination);
+      }
+
+      osc.start(now);
+      osc.stop(now + 0.13);
+    } catch {
+      // Silencio seguro si no hay interacción previa
+    }
+  }
+
   vibrar(patron) {
     const prefs = this.getPrefs();
     if (!prefs.vibrar || !navigator.vibrate) return;
@@ -145,14 +243,20 @@ export class GestorFeedback {
   /*
    * Anuncia un mensaje por el canal adecuado al perfil y contexto:
    * - prioridad: 'baja' (recordatorio) | 'normal' | 'alta' | 'critica' (obstáculo)
-   * - Si estamos en Modo Aula (discreto/braille) => NO habla por voz, usa Braille (aria-live) + vibración + tono suave.
-   * - Si autoSilencioAula está activo y hay habla continua en el aula => suprime voz en avisos de prioridad baja.
+   * - Si estamos en Modo Aula => NO habla por voz, usa Braille (<=40 celdas) + vibración + tono suave.
+   * - Si autoSilencioAula está activo y hay habla continua en clase => suprime voz en prioridad baja.
    */
-  anunciar(texto, { tipo = 'ok', prioridad = 'normal', earcon = null, forzarVoz = false } = {}) {
+  anunciar(texto, {
+    tipo = 'ok',
+    prioridad = 'normal',
+    earcon = null,
+    forzarVoz = false,
+    brailleCorto = null,
+    motivo = null,
+  } = {}) {
     const prefs = this.getPrefs();
-    this.mostrarMensajeSilencioso(texto, tipo);
+    this.mostrarMensajeSilencioso(texto, tipo, brailleCorto);
 
-    // Patrón háptico diferenciado
     if (tipo === 'aviso' || prioridad === 'critica') {
       this.vibrar([240, 80, 240]);
     } else if (tipo === 'duda') {
@@ -167,7 +271,6 @@ export class GestorFeedback {
       this.tocarTono(earcon);
     }
 
-    // Decidir si debemos hablar o callar ("cuándo NO actuar" / modo aula)
     const modoAula = prefs.modoSalida === 'aula' && !forzarVoz;
     const silencioPorHablaClase =
       !forzarVoz &&
@@ -177,12 +280,18 @@ export class GestorFeedback {
 
     if (modoAula) {
       this.actualizarEstado('Modo aula (silencioso): indicación enviada a línea braille y vibración.');
+      this.registrarMotivo(motivo || 'Modo aula activo: no hablo en voz alta para no interrumpir la clase; texto enviado a línea Braille.');
       return { hablado: false, motivoSilencio: 'modo_aula' };
     }
 
     if (silencioPorHablaClase) {
       this.actualizarEstado('Habla detectada en el aula: recordatorio solo por braille y vibración.');
+      this.registrarMotivo('No hablé en el recordatorio porque detecté habla continua en el aula; lo envié solo a línea Braille y vibración.');
       return { hablado: false, motivoSilencio: 'habla_ambiente' };
+    }
+
+    if (motivo) {
+      this.registrarMotivo(motivo);
     }
 
     if ('speechSynthesis' in window) {

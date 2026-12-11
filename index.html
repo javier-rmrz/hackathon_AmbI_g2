@@ -13,8 +13,13 @@
   <a class="skip-link" href="#contenido">Saltar al contenido principal</a>
 
   <header>
-    <h1>¿Dónde me siento?</h1>
-    <p class="sub">Asistente ambiental accesible para encontrar asiento libre en el aula · Grupo 2 (100 % en el dispositivo)</p>
+    <div class="header-top">
+      <div>
+        <h1>¿Dónde me siento?</h1>
+        <p class="sub">Asistente ambiental accesible para encontrar el asiento libre más seguro en el aula · Grupo 2 (100 % en el dispositivo)</p>
+      </div>
+      <button id="btnToggleAula" type="button" class="btn-pill" aria-pressed="false">Activar Modo Aula (Silencio)</button>
+    </div>
     <div class="badges" aria-label="Estado de señales">
       <span id="badgeVision" class="badge badge-off">Visión: cámara apagada</span>
       <span id="badgeVoz" class="badge badge-off">Voz: micrófono apagado</span>
@@ -26,37 +31,84 @@
     <!-- Estado perceptible (solo se actualiza ante cambios semánticos reales, sin spam) -->
     <p id="estado" role="status" aria-live="polite">Estado: cámara y micrófono apagados.</p>
 
-    <!-- Salida principal accesible: leída por voz/auricular y enviada al lector de pantalla / línea braille -->
+    <!-- Salida principal accesible: leída por voz/auricular y enviada al lector de pantalla / línea Braille -->
     <p id="mensaje" aria-live="assertive" class="mensaje">Activa la cámara y el micrófono (Whisper local) para empezar.</p>
 
-    <!-- Espejo visual de línea Braille (aria-hidden para no duplicar lectura en lectores de pantalla) -->
-    <div class="braille-box" aria-hidden="true">
-      <span class="braille-label">Salida línea Braille / lector (aria-live):</span>
-      <code id="braillePreview">Activa la cámara y el micrófono (Whisper local) para empezar.</code>
+    <!-- Visor de línea Braille de 40 celdas + trazabilidad de decisiones (aria-hidden para no duplicar lectura) -->
+    <div class="meta-strip" aria-hidden="true">
+      <div class="braille-box">
+        <div class="braille-head">
+          <span class="braille-label">Línea Braille refrescable (40 celdas · aria-live)</span>
+          <span id="brailleCount" class="braille-count ok">0/40 celdas</span>
+        </div>
+        <code id="braillePreview" class="braille-text">Activa cámara y micro Whisper para empezar.</code>
+        <code id="brailleDots" class="braille-dots">⠁⠉⠞⠊⠧⠁⠀⠉⠷⠍⠁⠗⠁⠀⠽⠀⠍⠊⠉⠗⠕</code>
+      </div>
+
+      <div class="motivo-box">
+        <span class="braille-label">Por qué actuó / calló el sistema («¿por qué?»):</span>
+        <span id="motivoDecision">Aún no se ha tomado ninguna decisión.</span>
+      </div>
     </div>
 
     <div class="workspace">
-      <!-- Vista visual para el equipo y la demo -->
-      <div class="escena">
-        <video id="video" playsinline muted></video>
-        <img id="imagen" alt="" hidden>
-        <canvas id="lienzo" aria-hidden="true"></canvas>
+      <!-- Columna izquierda: Vista visual + brújula estéreo + leyenda -->
+      <div class="escena-col">
+        <div class="escena">
+          <div id="escenaPlaceholder" class="escena-placeholder">
+            <strong>Vista de depuración (solo para el equipo y la demo)</strong>
+            <span>Activa la cámara, carga una foto o lanza un escenario de prueba abajo.</span>
+          </div>
+          <video id="video" playsinline muted hidden></video>
+          <img id="imagen" alt="" hidden>
+          <canvas id="lienzo" aria-hidden="true"></canvas>
+        </div>
+
+        <!-- Brújula visual + indicador del faro estéreo -->
+        <div class="brujula-card" aria-hidden="true">
+          <div class="brujula-head">
+            <span>Orientación y faro estéreo 3D</span>
+            <strong id="brujulaTexto">Sin objetivo fijado</strong>
+          </div>
+          <div class="brujula-track">
+            <span class="brujula-mark left">10h · Izq</span>
+            <span class="brujula-mark mid">12h · Frente</span>
+            <span class="brujula-mark right">2h · Der</span>
+            <span id="brujulaDot" class="brujula-dot idle"></span>
+          </div>
+          <div class="leyenda">
+            <span><i class="dot dot-libre"></i>Libre</span>
+            <span><i class="dot dot-dudoso"></i>Dudoso</span>
+            <span><i class="dot dot-ocupado"></i>Ocupado</span>
+            <span><i class="dot dot-objetivo"></i>Objetivo</span>
+            <span><i class="dot dot-persona"></i>Persona</span>
+            <span><i class="dot dot-obs"></i>Obstáculo</span>
+            <span><i class="dot dot-desc"></i>Descartado</span>
+          </div>
+        </div>
       </div>
 
+      <!-- Columna derecha: Sensores, acciones, Whisper y preferencias -->
       <div class="sidebar">
-        <!-- Barra de acciones principales -->
-        <section class="panel" aria-label="Acciones principales">
+        <section class="panel" aria-label="Sensores y acciones principales">
+          <h2 class="panel-title">Sensores (2 señales en local)</h2>
           <div class="controles">
             <button id="btnCamara" type="button">Activar cámara</button>
             <button id="btnMicro" type="button" aria-pressed="false">Activar micrófono (Whisper)</button>
             <button id="btnHablar" type="button" class="btn-sec" disabled>Mantener para hablar (V)</button>
+            <button id="btnCalibrarRuido" type="button" class="btn-chip" disabled>Calibrar ruido (1,5 s)</button>
+          </div>
+
+          <h2 class="panel-title">Guiado y control</h2>
+          <div class="controles">
             <button id="btnPreguntar" type="button" disabled>¿Dónde me siento?</button>
             <button id="btnConfirmar" type="button" class="btn-ok" disabled hidden>Sí, guíame</button>
             <button id="btnOtro" type="button" class="btn-warn" disabled>Otro sitio / Deshacer (N)</button>
+            <button id="btnQueVes" type="button" class="btn-sec" disabled>¿Qué ves? (E)</button>
+            <button id="btnPorQue" type="button" class="btn-sec" disabled>¿Por qué? (P)</button>
             <button id="btnCallar" type="button" class="btn-err" disabled>Callar (Esc)</button>
           </div>
 
-          <!-- Estado de la señal 2 (Whisper en local) -->
           <div class="whisper-bar">
             <span id="whisperEstado">Whisper local en espera (se descarga la primera vez y queda en caché).</span>
             <progress id="whisperProgreso" max="100" value="0" hidden></progress>
@@ -69,8 +121,8 @@
           </div>
         </section>
 
-        <!-- Preferencias de accesibilidad, autonomía y "cuándo no actuar" -->
-        <section class="panel" aria-label="Preferencias de interacción y contexto">
+        <section class="panel" aria-label="Preferencias de interacción, aula y autonomía">
+          <h2 class="panel-title">Contexto, autonomía y accesibilidad</h2>
           <div class="controles">
             <label class="ctl">Canal de salida
               <select id="modoSalida">
@@ -78,13 +130,9 @@
                 <option value="aula">Modo Aula (solo Braille + vibración)</option>
               </select>
             </label>
-            <label class="ctl">
-              <input id="autoSilencio" type="checkbox" checked>
-              Auto-silencio si alguien habla en clase
-            </label>
             <label class="ctl">Autonomía
               <select id="autonomia">
-                <option value="confirmar">Confirmar antes de guiar (recomendado)</option>
+                <option value="confirmar">Confirmar antes de guiar (Nivel Avanzado)</option>
                 <option value="directo">Guiado directo</option>
               </select>
             </label>
@@ -94,6 +142,15 @@
                 <option value="ptt">Pulsar para hablar (ideal en feria/ruido)</option>
               </select>
             </label>
+          </div>
+
+          <div class="controles">
+            <label class="ctl"><input id="autoSilencio" type="checkbox" checked> Auto-silencio si hablan en clase</label>
+            <label class="ctl"><input id="brailleCompacto" type="checkbox" checked> Braille compacto (≤40 cel.)</label>
+            <label class="ctl"><input id="faroEstereo" type="checkbox" checked> Faro sonoro estéreo</label>
+            <label class="ctl"><input id="tonos" type="checkbox" checked> Tonos suaves</label>
+            <label class="ctl"><input id="vibrar" type="checkbox" checked> Vibración</label>
+            <label class="ctl"><input id="modoLigero" type="checkbox"> Modo ligero (móvil)</label>
           </div>
 
           <div class="controles">
@@ -108,8 +165,6 @@
               <input id="tono" type="range" min="0.5" max="1.8" step="0.1" value="1">
               <span id="tonoValor">1</span>
             </label>
-            <label class="ctl"><input id="tonos" type="checkbox" checked> Tonos suaves</label>
-            <label class="ctl"><input id="vibrar" type="checkbox" checked> Vibración</label>
             <label class="ctl"><input id="espejo" type="checkbox"> Modo espejo</label>
             <label class="ctl">Probar con foto
               <input id="foto" type="file" accept="image/*">
@@ -119,31 +174,33 @@
       </div>
     </div>
 
-    <!-- Comandos y atajos -->
+    <!-- Acordeón 1: Comandos y atajos -->
     <details>
       <summary>Comandos de voz (Whisper local) y atajos de teclado</summary>
       <div class="cols">
         <div>
           <h2>Comandos de voz</h2>
           <ul>
-            <li><strong>«¿Dónde me siento?»</strong> / «busca sitio»: localiza el asiento libre más cercano.</li>
-            <li><strong>«Sí» / «guíame» / «vale»</strong>: confirma el asiento propuesto y comienza el guiado.</li>
+            <li><strong>«¿Dónde me siento?»</strong> / «busca sitio»: localiza el asiento libre más seguro (priorizando pasillo despejado).</li>
+            <li><strong>«Sí» / «guíame» / «vale»</strong>: confirma el asiento propuesto e inicia guiado + faro estéreo.</li>
             <li><strong>«Otro sitio» / «deshacer» / «ese no»</strong>: descarta ese asiento 30 s y propone el siguiente.</li>
             <li><strong>«¿Qué ves?» / «estado»</strong>: informa cuántos sitios libres, dudosos y ocupados percibe.</li>
+            <li><strong>«¿Por qué?» / «explica»</strong>: explica la última decisión (por qué eligió esa silla o por qué calló).</li>
             <li><strong>«Otra vez» / «repite»</strong>: repite la última indicación.</li>
-            <li><strong>«Modo aula» / «braille»</strong> y <strong>«modo voz»</strong>: cambia entre silencio/braille y voz.</li>
+            <li><strong>«Modo aula» / «braille»</strong> y <strong>«modo voz»</strong>: alterna entre silencio Braille y auricular.</li>
             <li><strong>«Calla» / «para»</strong>: detiene el guiado y silencia la voz.</li>
           </ul>
         </div>
         <div>
-          <h2>Atajos de teclado (sin bloquear controles)</h2>
+          <h2>Atajos de teclado (WCAG: no bloquean controles)</h2>
           <ul>
             <li><kbd>V</kbd> (mantener): pulsar para hablar con Whisper local.</li>
-            <li><kbd>Espacio</kbd>: buscar asiento (cuando el foco no está en un botón/control).</li>
+            <li><kbd>Espacio</kbd>: buscar asiento (cuando el foco no está en un control interactivo).</li>
             <li><kbd>Enter</kbd>: confirmar asiento propuesto.</li>
             <li><kbd>N</kbd>: otro sitio / deshacer.</li>
             <li><kbd>R</kbd>: repetir indicación.</li>
             <li><kbd>E</kbd>: consultar qué percibe el sistema.</li>
+            <li><kbd>P</kbd>: preguntar «¿por qué?» (última decisión).</li>
             <li><kbd>M</kbd>: alternar Modo Aula (Braille) / Modo Voz.</li>
             <li><kbd>Esc</kbd>: callar y pausar.</li>
             <li><kbd>+</kbd> / <kbd>-</kbd>: velocidad de voz.</li>
@@ -152,13 +209,52 @@
       </div>
     </details>
 
-    <!-- Panel de pruebas y diagnóstico (Rol Pruebas — Jorge) -->
+    <!-- Acordeón 2: Percepción y calibración (Rol Javier) -->
     <details>
-      <summary>Panel de pruebas y diagnóstico (simulador de comandos y registro)</summary>
+      <summary>Panel de Percepción y Calibración en vivo (Rol Javier)</summary>
+      <p id="telemetria" class="metricas">Resolución: — · COCO-SSD: — · Whisper local: —</p>
+      <div class="sliders-grid">
+        <label class="ctl">Confianza mínima (`minScore`):
+          <input id="slMinScore" type="range" min="0.15" max="0.70" step="0.05" value="0.35">
+          <span id="valMinScore">0.35</span>
+        </label>
+        <label class="ctl">Umbral seguro (`scoreSeguro`):
+          <input id="slScoreSeguro" type="range" min="0.40" max="0.85" step="0.05" value="0.60">
+          <span id="valScoreSeguro">0.60</span>
+        </label>
+        <label class="ctl">Solape persona (`solapePersona`):
+          <input id="slSolapePersona" type="range" min="0.10" max="0.50" step="0.05" value="0.25">
+          <span id="valSolapePersona">25 %</span>
+        </label>
+        <label class="ctl">Estabilidad libre (`ventanaEstableMs`):
+          <input id="slVentanaMs" type="range" min="400" max="2000" step="200" value="1000">
+          <span id="valVentanaMs">1000 ms</span>
+        </label>
+      </div>
+      <div class="controles">
+        <button id="btnResetCfg" type="button" class="btn-chip">Restaurar umbrales por defecto</button>
+      </div>
+    </details>
+
+    <!-- Acordeón 3: Pruebas y casos de fallo (Rol Jorge) -->
+    <details>
+      <summary>Panel de Pruebas y Casos de Fallo (Rol Jorge — demostración rápida)</summary>
+      <p class="sub-panel">Estos escenarios inyectan detecciones en el mismo pipeline real (`analizarEscena` + `MotorGuia`) para demostrar cada caso de fallo en la feria sin depender del encuadre.</p>
+      <div class="controles">
+        <button type="button" class="btn-chip" data-escenario="aula_normal">1. Aula normal (2 libres + deshacer)</button>
+        <button type="button" class="btn-chip" data-escenario="mochila_dudoso">2. Mochila encima (dudoso)</button>
+        <button type="button" class="btn-chip" data-escenario="camino_seguro">3. Ruta segura vs bloqueada</button>
+        <button type="button" class="btn-chip" data-escenario="ocupacion_subita">4. Alguien se sienta (recalcula)</button>
+        <button type="button" class="btn-chip" data-escenario="obstaculo_dinamico">5. Obstáculo izq/der/despejado</button>
+        <button type="button" class="btn-chip" data-escenario="camara_oscura">6. Cámara tapada / oscura</button>
+        <label class="ctl"><input id="simHablaAula" type="checkbox"> Simular habla continua en clase (auto-silencio)</label>
+      </div>
+
       <p id="metricasEscena" class="metricas">Sin fotogramas analizados todavía.</p>
+
       <form id="formSimulador" class="controles">
         <label class="ctl">Simular transcripción Whisper:
-          <input id="comandoSim" type="text" placeholder="Ej: dónde me siento, otro sitio, qué ves">
+          <input id="comandoSim" type="text" placeholder="Ej: dónde me siento, otro sitio, por qué">
         </label>
         <button type="submit" class="btn-sec">Enviar comando</button>
       </form>
@@ -167,6 +263,7 @@
         <button type="button" class="btn-chip" data-cmd="sí, guíame">Sí, guíame</button>
         <button type="button" class="btn-chip" data-cmd="otro sitio">Otro sitio (deshacer)</button>
         <button type="button" class="btn-chip" data-cmd="¿qué ves?">¿Qué ves?</button>
+        <button type="button" class="btn-chip" data-cmd="¿por qué?">¿Por qué?</button>
         <button type="button" class="btn-chip" data-cmd="modo aula">Modo aula</button>
         <button type="button" class="btn-chip" data-cmd="modo voz">Modo voz</button>
         <button type="button" class="btn-chip" data-cmd="calla">Calla</button>
