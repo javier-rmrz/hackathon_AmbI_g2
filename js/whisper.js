@@ -10,19 +10,50 @@ import { CFG } from './config.js';
 
 const TARGET_SR = 16000;
 
+// Pasa a 16 kHz promediando cada tramo de muestras (filtro paso bajo sencillo).
+// Tomar una muestra de cada 3 sin filtrar (48 kHz -> 16 kHz) mete ruido de aliasing
+// en las sibilantes («siento», «sitio») y empeora lo que entiende Whisper.
 function remuestrearA16k(samples, sampleRateOrigen) {
   if (sampleRateOrigen === TARGET_SR) return samples;
   const ratio = sampleRateOrigen / TARGET_SR;
   const nuevaLong = Math.max(1, Math.round(samples.length / ratio));
   const salida = new Float32Array(nuevaLong);
+  if (ratio < 1) {
+    for (let i = 0; i < nuevaLong; i++) {
+      const pos = i * ratio;
+      const i0 = Math.floor(pos);
+      const i1 = Math.min(i0 + 1, samples.length - 1);
+      const frac = pos - i0;
+      salida[i] = samples[i0] * (1 - frac) + samples[i1] * frac;
+    }
+    return salida;
+  }
   for (let i = 0; i < nuevaLong; i++) {
-    const pos = i * ratio;
-    const i0 = Math.floor(pos);
-    const i1 = Math.min(i0 + 1, samples.length - 1);
-    const frac = pos - i0;
-    salida[i] = samples[i0] * (1 - frac) + samples[i1] * frac;
+    const ini = Math.floor(i * ratio);
+    const fin = Math.min(samples.length, Math.max(ini + 1, Math.floor((i + 1) * ratio)));
+    let suma = 0;
+    for (let j = ini; j < fin; j++) suma += samples[j];
+    salida[i] = suma / (fin - ini);
   }
   return salida;
+}
+
+// Quita el desvío de continua y sube el volumen si la grabación es floja
+// (móvil lejos de la boca, voz baja). No amplifica más de 8 veces para no subir solo ruido.
+function normalizarVolumen(pcm) {
+  let media = 0;
+  for (let i = 0; i < pcm.length; i++) media += pcm[i];
+  media /= Math.max(pcm.length, 1);
+  let pico = 0;
+  for (let i = 0; i < pcm.length; i++) {
+    pcm[i] -= media;
+    const a = Math.abs(pcm[i]);
+    if (a > pico) pico = a;
+  }
+  if (pico < 1e-4) return pcm;
+  const ganancia = Math.min(8, 0.6 / pico);
+  if (ganancia > 1) for (let i = 0; i < pcm.length; i++) pcm[i] *= ganancia;
+  return pcm;
 }
 
 function concatenarFloat32(chunks) {
@@ -111,6 +142,7 @@ export class ControladorWhisper {
     this.finTtsT = 0;
     this.prevHablandoSistema = false;
     this.seqId = 0;
+    this.timerColaPtt = null;
 
     // Calibración de ruido de aula/feria
     this.calibrando = false;
@@ -236,6 +268,7 @@ export class ControladorWhisper {
 
   desactivarMicrofono() {
     this.microActivo = false;
+    if (this.timerColaPtt) { clearTimeout(this.timerColaPtt); this.timerColaPtt = null; }
     this.grabandoVad = false;
     this.grabandoPtt = false;
     this.calibrando = false;
@@ -281,8 +314,16 @@ export class ControladorWhisper {
   }
 
   iniciarPtt() {
-    if (!this.microActivo || !this.modeloListo) return false;
-    if (this.grabandoPtt) return true;
+    if (!this.microActivo) return false;
+    if (!this.modeloListo) {
+      this.onEstado('Whisper todavía se está cargando. Espera a que ponga «listo» y vuelve a intentarlo.', 'cargando');
+      return false;
+    }
+    if (this.grabandoPtt) {
+      // Volvió a pulsar justo después de soltar: se sigue con la misma grabación
+      if (this.timerColaPtt) { clearTimeout(this.timerColaPtt); this.timerColaPtt = null; }
+      return true;
+    }
     this.grabandoVad = false;
     this.grabandoPtt = true;
     this.chunksGrabacion = [...this.preRoll];
@@ -291,8 +332,20 @@ export class ControladorWhisper {
     return true;
   }
 
-  detenerPtt() {
+  // Al soltar el botón se graba un poco más (colaPttMs): la gente suelta justo al acabar
+  // de hablar y sin esto se perdía el final («dónde me sien…»).
+  detenerPtt({ inmediato = false } = {}) {
     if (!this.grabandoPtt) return;
+    if (!inmediato) {
+      if (!this.timerColaPtt) {
+        this.timerColaPtt = setTimeout(() => {
+          this.timerColaPtt = null;
+          this.detenerPtt({ inmediato: true });
+        }, CFG.colaPttMs);
+      }
+      return;
+    }
+    if (this.timerColaPtt) { clearTimeout(this.timerColaPtt); this.timerColaPtt = null; }
     this.grabandoPtt = false;
     const duracion = performance.now() - this.inicioHablaT;
     const chunks = this.chunksGrabacion;
@@ -352,7 +405,7 @@ export class ControladorWhisper {
     if (this.grabandoPtt) {
       this.chunksGrabacion.push(chunkOriginal);
       if (ahora - this.inicioHablaT >= CFG.vadMaxHablaMs) {
-        this.detenerPtt();
+        this.detenerPtt({ inmediato: true });
       }
       return;
     }
@@ -397,7 +450,7 @@ export class ControladorWhisper {
   enviarATranscribir(chunks, origen) {
     if (!this.worker || !this.audioCtx) return;
     const combinado = concatenarFloat32(chunks);
-    const pcm16k = remuestrearA16k(combinado, this.audioCtx.sampleRate);
+    const pcm16k = normalizarVolumen(remuestrearA16k(combinado, this.audioCtx.sampleRate));
     this.transcribiendo = true;
     const id = ++this.seqId;
     this.worker.postMessage(

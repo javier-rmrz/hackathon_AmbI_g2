@@ -723,7 +723,8 @@ export class MotorGuia {
     }
 
     // 9) Buscar asiento
-    if (/\b(donde|sitio|asiento|silla|sentar|siento|sentarme|buscar|busca|libre|guiame|guia)\b/.test(t)) {
+    // Tolerante con lo que Whisper Tiny suele oír mal: «sentó», «siente», «asientos», «sillas»…
+    if (/\b(donde|dond\w*|sitio\w*|asiento\w*|silla\w*|sentar\w*|sient\w*|sento|sente|buscar|busca\w*|libre\w*|guiame|guia)\b/.test(t)) {
       this.iniciarBusqueda();
       return { accion: 'buscar', texto: limpio };
     }

@@ -515,16 +515,23 @@ btnCalibrarRuido.addEventListener('click', async () => {
   }
 });
 
+// En el móvil el dedo se mueve un poco al mantener pulsado: se «captura» el puntero para que
+// la grabación no se corte al salirse unos píxeles del botón, y se evita el menú de pulsación larga.
 btnHablar.addEventListener('pointerdown', (e) => {
   e.preventDefault();
-  whisper.iniciarPtt();
+  try { btnHablar.setPointerCapture(e.pointerId); } catch { /* navegador sin captura */ }
+  if (whisper.iniciarPtt()) btnHablar.classList.add('grabando');
 });
-const finPtt = () => whisper.detenerPtt();
+const finPtt = () => {
+  btnHablar.classList.remove('grabando');
+  whisper.detenerPtt();
+};
 btnHablar.addEventListener('pointerup', finPtt);
 btnHablar.addEventListener('pointercancel', finPtt);
-btnHablar.addEventListener('pointerleave', () => {
-  if (whisper.grabandoPtt) whisper.detenerPtt();
+btnHablar.addEventListener('lostpointercapture', () => {
+  if (whisper.grabandoPtt) finPtt();
 });
+btnHablar.addEventListener('contextmenu', (e) => e.preventDefault());
 
 btnPreguntar.addEventListener('click', () => guia.iniciarBusqueda());
 btnConfirmar.addEventListener('click', () => guia.confirmarObjetivo());

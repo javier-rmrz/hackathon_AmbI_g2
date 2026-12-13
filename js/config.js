@@ -52,6 +52,7 @@ export const CFG_DEFAULT = {
   vadMinHablaMs: 320,         // duración mínima para filtrar golpes/clics
   vadMaxHablaMs: 5000,        // duración máxima de un comando
   pausaPostTtsMs: 420,        // margen anti-eco tras terminar de hablar el asistente
+  colaPttMs: 350,             // se sigue grabando un poco tras soltar el botón (no cortar la última sílaba)
   hablaAmbienteUmbral: 0.026, // energía de voz ambiente sostenida en el aula
   hablaAmbienteVentanaMs: 2500,
 };
