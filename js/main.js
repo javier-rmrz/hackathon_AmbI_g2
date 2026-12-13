@@ -82,6 +82,83 @@ let timerBucle = null;
 let fotoObjectUrl = null;
 let modoEstatico = false;
 let ultimoMsVision = 0;
+let revisionCamara = 0;
+let camaraInterrumpida = false;
+let ultimoTiempoVideo = -1;
+let ultimoAnalizadoVideo = -1;
+let ultimoFrameT = 0;
+let ultimoIntentoPlayT = -Infinity;
+
+// Una pista suspendida puede entregar negro: no confundirlo con poca luz.
+function estadoCaptura(ahora) {
+  const pista = video.srcObject?.getVideoTracks()[0];
+  if (!pista || pista.readyState !== 'live') return 'La cámara se ha desconectado.';
+  if (pista.muted || !pista.enabled) return 'El navegador ha interrumpido la cámara.';
+  if (video.paused || video.ended) return 'La imagen de la cámara está en pausa.';
+  if (video.readyState < 2 || !video.videoWidth || !video.videoHeight) {
+    return 'Esperando imagen de la cámara.';
+  }
+  if (video.currentTime !== ultimoTiempoVideo) {
+    ultimoTiempoVideo = video.currentTime;
+    ultimoFrameT = ahora;
+  }
+  return ahora - ultimoFrameT > 2500 ? 'La cámara ha dejado de enviar imágenes.' : '';
+}
+
+function revisarCamara() {
+  if (fuente !== video || !corriendo || document.hidden) return false;
+  const ahora = performance.now();
+  const problema = estadoCaptura(ahora);
+  if (problema) {
+    if (!camaraInterrumpida) {
+      camaraInterrumpida = true;
+      guia.callar();
+      guia.ultimaEscena = null;
+      guia.reiniciarHistorial(false);
+      ctx.clearRect(0, 0, lienzo.width, lienzo.height);
+      feedback.actualizarEstado(problema + ' Pulsa Reiniciar cámara si no se recupera.');
+      feedback.anunciar('La imagen se ha interrumpido. Detengo el guiado. Puedes reiniciar la cámara.', {
+        tipo: 'aviso', prioridad: 'alta', brailleCorto: 'Imagen interrumpida. Reinicia camara',
+      });
+      setBadge(elBadgeVision, 'Imagen interrumpida', 'badge-err');
+      logEvento(problema);
+    }
+    // Reanudar reproducción no vuelve a pedir permisos ni abre otra cámara.
+    if (video.paused && ahora - ultimoIntentoPlayT > 3000) {
+      ultimoIntentoPlayT = ahora;
+      video.play().catch(() => {});
+    }
+    return false;
+  }
+  if (camaraInterrumpida) {
+    camaraInterrumpida = false;
+    guia.reiniciarHistorial(false);
+    setBadge(elBadgeVision, 'Cámara activa', 'badge-ok');
+    feedback.actualizarEstado('Imagen recuperada. Vuelve a buscar asiento cuando quieras.');
+    logEvento('Imagen recuperada; guiado en pausa hasta una nueva orden.');
+  }
+  return true;
+}
+
+// Se vigila también mientras Whisper ocupa el procesamiento de visión.
+setInterval(revisarCamara, 600);
+document.addEventListener('visibilitychange', () => {
+  if (fuente !== video || !corriendo) return;
+  if (document.hidden) {
+    revisionCamara++;
+    guia.callar();
+    guia.ultimaEscena = null;
+    guia.reiniciarHistorial(false);
+  } else {
+    revisionCamara++;
+    ultimoTiempoVideo = -1;
+    ultimoFrameT = performance.now();
+    video.play().catch(() => {});
+    revisarCamara();
+    if (timerBucle) clearTimeout(timerBucle);
+    bucle();
+  }
+});
 
 function logEvento(texto) {
   if (!elLog) return;
@@ -249,12 +326,22 @@ async function procesarUnFrame() {
   const listo = fuente === video ? video.readyState >= 2 : (fuente === imagen && imagen.complete && imagen.naturalWidth > 0);
   if (!listo || !modeloVisionListo()) return;
 
+  if (fuente === video && !revisarCamara()) return;
   const { W, H } = dimensiones();
   if (!W || !H) return;
 
+  if (fuente === video) {
+    if (video.currentTime === ultimoAnalizadoVideo) return;
+    ultimoAnalizadoVideo = video.currentTime;
+  }
+  const revision = revisionCamara;
+  const fuenteFrame = fuente;
   const t0 = performance.now();
-  const preds = await detectarFrame(fuente);
-  const brillo = estimarBrillo(fuente);
+  const brillo = estimarBrillo(fuenteFrame);
+  if (brillo === null) return; // No reutilizar píxeles anteriores si falla la lectura.
+  const preds = await detectarFrame(fuenteFrame);
+  if (revision !== revisionCamara || fuente !== fuenteFrame) return;
+  if (fuente === video && !revisarCamara()) return;
   const ahora = performance.now();
   ultimoMsVision = Math.round(ahora - t0);
 
@@ -265,8 +352,9 @@ async function procesarUnFrame() {
 }
 
 async function bucle() {
-  if (!corriendo || modoEstatico) return;
+  if (!corriendo || modoEstatico || document.hidden) return;
 
+  const revisionBucle = revisionCamara;
   const pausaPorWhisper = whisper.estaTranscribiendo();
   if (!pausaPorWhisper) {
     try {
@@ -276,7 +364,7 @@ async function bucle() {
     }
   }
 
-  if (corriendo && !modoEstatico) {
+  if (corriendo && !modoEstatico && revisionBucle === revisionCamara) {
     const intervalo = prefs.modoLigero ? CFG.intervaloBucleMovilMs : CFG.intervaloBucleMs;
     timerBucle = setTimeout(bucle, pausaPorWhisper ? 220 : intervalo);
   }
@@ -308,6 +396,19 @@ async function arrancarFuente(nuevaFuente, esEstatico) {
 async function activarCamara() {
   try {
     btnCamara.disabled = true;
+    revisionCamara++;
+    corriendo = false;
+    if (timerBucle) { clearTimeout(timerBucle); timerBucle = null; }
+    guia.callar();
+    guia.ultimaEscena = null;
+    guia.reiniciarHistorial(false);
+    const anterior = video.srcObject;
+    video.srcObject = null;
+    anterior?.getTracks().forEach(t => t.stop());
+    camaraInterrumpida = false;
+    ultimoAnalizadoVideo = -1;
+    ultimoTiempoVideo = -1;
+    ultimoFrameT = performance.now();
     feedback.actualizarEstado('Pidiendo permiso para la cámara…');
     const idealW = prefs.modoLigero ? 640 : 1280;
     const idealH = prefs.modoLigero ? 480 : 720;
@@ -325,9 +426,12 @@ async function activarCamara() {
     aplicarEspejo();
 
     video.srcObject = stream;
-    await video.play();
+    video.muted = true;
+    video.playsInline = true;
     video.hidden = false;
     imagen.hidden = true;
+    if (elPlaceholder) elPlaceholder.hidden = true;
+    await video.play();
 
     await arrancarFuente(video, false);
     const pantallaFija = await mantenerPantallaEncendida(true);
@@ -336,9 +440,14 @@ async function activarCamara() {
     });
     logEvento(`Cámara activada (${idealW}×${idealH}, facingMode: ${facing || 'desconocido'}, espejo: ${inEspejo.checked}, pantalla fija: ${pantallaFija}).`);
   } catch (e) {
-    btnCamara.disabled = false;
+    corriendo = false;
+    video.srcObject?.getTracks().forEach(t => t.stop());
+    video.srcObject = null;
     setBadge(elBadgeVision, 'Sin cámara', 'badge-err');
-    feedback.actualizarEstado(`No se pudo abrir la cámara (${e.name}). Puedes probar con una foto en Ajustes.`);
+    feedback.actualizarEstado(`No se pudo preparar la cámara (${e.name}). Pulsa Reiniciar cámara para reintentar.`);
+  } finally {
+    btnCamara.disabled = false;
+    btnCamara.textContent = 'Reiniciar cámara';
   }
 }
 
@@ -352,6 +461,10 @@ async function alternarMicrofono() {
   const ok = await whisper.activarMicrofono();
   btnMicro.disabled = false;
   actualizarBotonesMicro();
+  if (fuente === video && corriendo) {
+    await video.play().catch(() => {});
+    revisarCamara();
+  }
   if (ok) {
     logEvento('Whisper local activado.');
     feedback.anunciar('Modo micro.', {
@@ -457,6 +570,7 @@ inEspejo.addEventListener('change', aplicarEspejo);
 inFoto.addEventListener('change', async () => {
   const f = inFoto.files[0];
   if (!f) return;
+  revisionCamara++;
   if (fotoObjectUrl) URL.revokeObjectURL(fotoObjectUrl);
   fotoObjectUrl = URL.createObjectURL(f);
 

@@ -31,15 +31,19 @@ export async function detectarFrame(fuente) {
 // Estima brillo medio [0..255] en un muestreo 32x24 para detectar cámara tapada o aula a oscuras
 export function estimarBrillo(fuente) {
   try {
+    brilloCtx.clearRect(0, 0, brilloCanvas.width, brilloCanvas.height);
     brilloCtx.drawImage(fuente, 0, 0, brilloCanvas.width, brilloCanvas.height);
     const { data } = brilloCtx.getImageData(0, 0, brilloCanvas.width, brilloCanvas.height);
     let suma = 0;
+    let pixeles = 0;
     for (let i = 0; i < data.length; i += 4) {
+      if (data[i + 3] === 0) continue;
+      pixeles++;
       suma += 0.299 * data[i] + 0.587 * data[i + 1] + 0.114 * data[i + 2];
     }
-    return suma / (data.length / 4);
+    return pixeles ? suma / pixeles : null;
   } catch {
-    return 128;
+    return null;
   }
 }
 

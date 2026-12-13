@@ -89,14 +89,14 @@ export class MotorGuia {
       const umbral = this.modoEstatico ? 1 : CFG.framesOscuroConfirm;
       if (this.framesOscuro >= umbral && !this.avisoOscuroDado) {
         this.avisoOscuroDado = true;
-        this.feedback.actualizarEstado('Cámara demasiado oscura o tapada.');
+        this.feedback.actualizarEstado('Imagen demasiado oscura; no puedo confirmar la causa.');
         this.feedback.anunciar(
-          'La cámara está muy oscura o tapada. No puedo ver los asientos.',
+          'La imagen está muy oscura. Comprueba la luz y la lente; si la pantalla se ha quedado negra, pulsa Reiniciar cámara.',
           {
             tipo: 'aviso',
             prioridad: 'alta',
             earcon: 'error',
-            brailleCorto: 'AVISO camara oscura o tapada',
+            brailleCorto: 'Imagen oscura. Revisa luz o reinicia',
             motivo: `Brillo medio muy bajo (${Math.round(esc.brillo)}/255): prefiero avisarte antes que inventar sitios.`,
           }
         );
@@ -376,8 +376,8 @@ export class MotorGuia {
     }
     const esc = this.ultimaEscena;
     if (esc.oscura) {
-      this.feedback.anunciar('No puedo ver bien porque la cámara está muy oscura o tapada.', {
-        tipo: 'aviso', prioridad: 'alta', brailleCorto: 'Camara oscura o tapada',
+      this.feedback.anunciar('La imagen está muy oscura y no puedo confirmar los asientos. Revisa la luz o reinicia la cámara.', {
+        tipo: 'aviso', prioridad: 'alta', brailleCorto: 'Imagen oscura. Revisa luz o reinicia',
       });
       return;
     }
