@@ -17,6 +17,8 @@ export const CFG_DEFAULT = {
   fraccionEstable: 0.70,      // ...en >= 70 % de los fotogramas de esa ventana
   minFramesEstable: 3,        // mínimo de fotogramas antes de confirmar estabilidad
   framesOcupadoConfirm: 3,    // fotogramas seguidos ocupado antes de abortar guiado
+  framesDudosoConfirm: 3,     // fotogramas seguidos dudoso antes de avisar «ya no estoy seguro»
+  framesObstaculoConfirm: 2,  // fotogramas seguidos viendo el mismo obstáculo antes de decir «para»
   perdidaObjetivoMs: 2200,    // tiempo tolerado sin ver el objetivo antes de rebuscar
   ttlDescartadoMs: 30000,     // tiempo que un asiento rechazado ("otro sitio") queda excluido
   emaAlpha: 0.38,             // suavizado exponencial de ángulo/distancia durante el guiado

@@ -11,7 +11,7 @@ import { direccionCorta, pasosCortos } from './braille.js';
 import {
   direccion,
   pasos,
-  esMismoAsiento,
+  buscarCorrespondencia,
   estaDescartado,
   esEstable,
   obstaculoEnCamino,
@@ -226,6 +226,10 @@ export class MotorGuia {
     this.ultimoVistoT = ahora;
     this.estadoObjetivoPrevio = asiento.estado;
     this.framesOcupado = 0;
+    this.framesDudoso = 0;
+    this.avisoDudosoDado = false;
+    this.obstaculoPendiente = null;
+    this.framesConObstaculo = 0;
     this.ultimoObstaculoClave = null;
     this.obstaculoDespejadoDesdeT = 0;
 
@@ -260,6 +264,10 @@ export class MotorGuia {
     this.ultimoFaroT = ahora;
     this.estadoObjetivoPrevio = asiento.estado;
     this.framesOcupado = 0;
+    this.framesDudoso = 0;
+    this.avisoDudosoDado = false;
+    this.obstaculoPendiente = null;
+    this.framesConObstaculo = 0;
     this.setFase('guiando', `Guiando hacia asiento (${direccion(asiento.angulo)}, ${pasos(asiento.distancia)}).`);
 
     const obs = obsPre !== undefined ? obsPre : (esc ? obstaculoEnCamino(esc, asiento) : null);
@@ -423,7 +431,8 @@ export class MotorGuia {
 
   vigilarObjetivoEnConfirmacion(esc, ahora) {
     const o = this.objetivo;
-    const ocupadoAhora = esc.ocupados.find(a => esMismoAsiento(a, o, esc.W));
+    const match = buscarCorrespondencia(esc.asientos, o, esc.W);
+    const ocupadoAhora = match && match.estado === 'ocupado';
     const umbralOcup = this.modoEstatico ? 1 : CFG.framesOcupadoConfirm;
 
     if (ocupadoAhora) {
@@ -444,7 +453,7 @@ export class MotorGuia {
       return;
     }
     this.framesOcupado = 0;
-    const actualizado = esc.candidatos.find(a => esMismoAsiento(a, o, esc.W));
+    const actualizado = match;
     if (actualizado) {
       this.objetivo = suavizarObjetivo(o, actualizado);
       this.ultimoVistoT = ahora;
@@ -484,10 +493,9 @@ export class MotorGuia {
 
     // 2) Con objetivo: seguirlo
     const o = this.objetivo;
-    const ocupadoAhora = esc.ocupados.find(a => esMismoAsiento(a, o, esc.W));
-    const sigueCandidato = esc.candidatos
-      .filter(a => esMismoAsiento(a, o, esc.W))
-      .sort((a, b) => Math.abs(a.cx - o.cx) - Math.abs(b.cx - o.cx))[0];
+    const match = buscarCorrespondencia(esc.asientos, o, esc.W);
+    const ocupadoAhora = match && match.estado === 'ocupado';
+    const sigueCandidato = match && match.estado !== 'ocupado' ? match : null;
     const umbralOcup = this.modoEstatico ? 1 : CFG.framesOcupadoConfirm;
 
     if (ocupadoAhora) {
@@ -543,10 +551,19 @@ export class MotorGuia {
       return;
     }
 
-    const cambioADudoso = this.estadoObjetivoPrevio === 'libre' && sigueCandidato.estado === 'dudoso';
+    // Solo se avisa de «ya no estoy seguro» si sigue dudoso varios fotogramas seguidos y una vez por
+    // asiento: con varios objetos alrededor, el estado parpadeaba libre/dudoso y repetía el aviso sin parar.
+    if (sigueCandidato.estado === 'dudoso') this.framesDudoso = (this.framesDudoso || 0) + 1;
+    else this.framesDudoso = 0;
+    const umbralDudoso = this.modoEstatico ? 1 : CFG.framesDudosoConfirm;
+    const cambioADudoso = this.estadoObjetivoPrevio === 'libre' && !this.avisoDudosoDado &&
+      this.framesDudoso >= umbralDudoso;
+    if (cambioADudoso) this.avisoDudosoDado = true;
     this.objetivo = suavizarObjetivo(o, sigueCandidato);
     this.ultimoVistoT = ahora;
-    this.estadoObjetivoPrevio = sigueCandidato.estado;
+    if (sigueCandidato.estado === 'libre' || this.framesDudoso >= umbralDudoso) {
+      this.estadoObjetivoPrevio = sigueCandidato.estado;
+    }
     this.onEstadoCambio(this.fase, this.objetivo);
 
     // Llegada
@@ -583,12 +600,26 @@ export class MotorGuia {
     }
 
     // Obstáculos en el corredor + aviso de camino despejado
+    // Un obstáculo tiene que verse igual varios fotogramas seguidos antes de decir «para»:
+    // con muchos objetos, el más cercano cambiaba de un fotograma a otro y repetía avisos sin parar.
     const obs = obstaculoEnCamino(esc, this.objetivo);
     if (obs) {
       this.obstaculoDespejadoDesdeT = 0;
+      if (this.obstaculoPendiente && this.obstaculoPendiente.clave === obs.clave) {
+        this.obstaculoPendiente.frames++;
+      } else {
+        this.obstaculoPendiente = { clave: obs.clave, frames: 1 };
+      }
+      this.framesConObstaculo = (this.framesConObstaculo || 0) + 1;
+      const umbralObs = this.modoEstatico ? 1 : CFG.framesObstaculoConfirm;
       const cambioObs = obs.clave !== this.ultimoObstaculoClave;
       const pasoCooldown = (ahora - this.ultimoObstaculoT) > CFG.cooldownObstaculoMs;
-      if (cambioObs && (pasoCooldown || !this.ultimoObstaculoClave)) {
+      // Primer aviso: basta con que haya algún obstáculo varios fotogramas seguidos (aunque el más
+      // cercano cambie). Cambiar de un obstáculo a otro ya avisado: ese nuevo tiene que mantenerse.
+      const primerAviso = !this.ultimoObstaculoClave && this.framesConObstaculo >= umbralObs;
+      const cambioConfirmado = this.ultimoObstaculoClave && cambioObs && pasoCooldown &&
+        this.obstaculoPendiente.frames >= umbralObs;
+      if (primerAviso || cambioConfirmado) {
         const ladoCorto = obs.rodear.includes('izquierda') ? 'izq' : 'der';
         this.feedback.anunciar(`Para. Hay ${obs.nombre} en el camino: ve ${obs.rodear}.`, {
           tipo: 'aviso',
@@ -602,7 +633,11 @@ export class MotorGuia {
         this.ultimoAvisoT = ahora;
         return;
       }
-    } else if (this.ultimoObstaculoClave) {
+    } else {
+      this.framesConObstaculo = 0;
+      this.obstaculoPendiente = null;
+    }
+    if (!obs && this.ultimoObstaculoClave) {
       if (!this.modoEstatico && !this.obstaculoDespejadoDesdeT) {
         this.obstaculoDespejadoDesdeT = ahora;
       } else if (this.modoEstatico || (ahora - this.obstaculoDespejadoDesdeT >= CFG.obstaculoDespejadoMs)) {

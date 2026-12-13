@@ -200,6 +200,22 @@ export function esMismoAsiento(a, b, W) {
   return Math.abs(a.cx - b.cx) < tol && Math.abs(a.cy - b.cy) < tol;
 }
 
+// Con varias sillas juntas, varias pueden «parecerse» al objetivo. Se queda solo con la mejor:
+// la que más se solapa con él o, si ninguna se solapa, la de centro más cercano.
+// Así no se confunde con la silla de al lado (ni se cree que «se ha ocupado» por la de al lado).
+export function buscarCorrespondencia(lista, objetivo, W) {
+  let mejor = null;
+  let mejorPuntos = -Infinity;
+  for (const a of lista) {
+    if (!esMismoAsiento(a, objetivo, W)) continue;
+    const solape = a.bbox && objetivo.bbox ? iou(a.bbox, objetivo.bbox) : 0;
+    const dist = Math.hypot(a.cx - objetivo.cx, a.cy - objetivo.cy) / Math.max(W, 1);
+    const puntos = solape - dist;
+    if (puntos > mejorPuntos) { mejorPuntos = puntos; mejor = a; }
+  }
+  return mejor;
+}
+
 // Comprueba si un asiento está en la lista temporal de descartados ("otro sitio" / deshacer)
 export function estaDescartado(asiento, descartados, W, ahora) {
   return descartados.some(d => (ahora - d.t < CFG.ttlDescartadoMs) && esMismoAsiento(asiento, d, W));
