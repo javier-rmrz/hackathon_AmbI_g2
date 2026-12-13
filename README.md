@@ -60,7 +60,7 @@ La persona ciega usa la app en su propio móvil, con auriculares y, si quiere, c
    - *Opcional:* «Añadir a pantalla de inicio» deja un acceso directo con icono propio.
 3. Llevar el móvil **en vertical, a la altura del pecho, con la cámara trasera mirando al frente**.
 
-En el móvil la app usa automáticamente la **cámara trasera sin espejo**, el **modo ligero** (640×480) y **pulsar para hablar**, mantiene la **pantalla encendida** mientras guía (Screen Wake Lock) y, si se quiere, se puede añadir a la pantalla de inicio como acceso directo (manifiesto web con icono propio). El botón **Descargar QR** genera un PNG para imprimirlo en el puesto de la feria.
+En el móvil la app usa automáticamente la **cámara trasera sin espejo**, el **modo ligero** (640×480) y la **escucha automática** (no hay que pulsar nada para hablar; «mantener pulsado para hablar» queda en Ajustes por si hay mucho ruido), mantiene la **pantalla encendida** mientras guía (Screen Wake Lock) y, si se quiere, se puede añadir a la pantalla de inicio como acceso directo (manifiesto web con icono propio). El botón **Descargar QR** genera un PNG para imprimirlo en el puesto de la feria.
 
 > **Por qué hace falta GitHub Pages:** los navegadores móviles solo permiten cámara y micrófono en páginas **HTTPS**. Desde `localhost` el QR apunta a `https://javier-rmrz.github.io/hackathon_AmbI_g2/`.
 >

@@ -114,7 +114,10 @@ export function crearPrefsDefault() {
     modoSalida: 'voz',          // 'voz' (auricular) | 'aula' (braille + vibración + tonos, sin TTS)
     autoSilencioAula: true,     // suprime recordatorios TTS si detecta habla continua en el aula
     autonomia: 'confirmar',     // 'confirmar' (Nivel Avanzado) | 'directo'
-    modoMicro: movil ? 'ptt' : 'vad', // en móvil arranca en PTT para máximo rendimiento/fiabilidad
+    // Escucha automática también en el móvil: una persona ciega no tiene que buscar ni mantener
+    // pulsado un botón para hablar. «Pulsar para hablar» queda como opción para sitios muy ruidosos.
+    modoMicro: 'vad',
+    versionPrefs: 4,
     modoLigero: movil,          // 640x480 y pausa de visión durante Whisper
     ruidoBaseRms: 0.008,        // calibrado dinámicamente para el ruido del aula/feria
   };
@@ -124,7 +127,14 @@ export function cargarPrefs() {
   const base = crearPrefsDefault();
   try {
     const raw = localStorage.getItem(STORAGE_KEY);
-    return raw ? { ...base, ...JSON.parse(raw) } : base;
+    if (!raw) return base;
+    const guardadas = JSON.parse(raw);
+    // Móviles que ya abrieron la app guardaron «pulsar para hablar» por defecto: se pasa a automática
+    if ((guardadas.versionPrefs || 0) < 4) {
+      delete guardadas.modoMicro;
+      delete guardadas.versionPrefs;
+    }
+    return { ...base, ...guardadas };
   } catch {
     return base;
   }
