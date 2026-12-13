@@ -203,7 +203,7 @@ const guia = new MotorGuia({
     btnOtro.hidden = !conObjetivo;
     btnCallar.disabled = fase === 'inactivo' || fase === 'pausa';
     if (guia.ultimaEscena) {
-      dibujarEscena(ctx, lienzo, guia.ultimaEscena, guia, espejoActivo(), performance.now());
+      dibujarEscena(ctx, lienzo, guia.ultimaEscena, guia, false, performance.now());
       actualizarMetricasDebug(guia.ultimaEscena);
     }
   },
@@ -310,9 +310,20 @@ function espejoActivo() {
 
 function aplicarEspejo() {
   video.classList.toggle('espejo', inEspejo.checked);
-  if (guia.ultimaEscena) {
-    dibujarEscena(ctx, lienzo, guia.ultimaEscena, guia, espejoActivo(), performance.now());
+  // Las coordenadas de la escena dependen del espejo: al cambiarlo se empieza de cero
+  if (fuente === video && corriendo) {
+    guia.ultimaEscena = null;
+    guia.reiniciarHistorial(false);
+    ctx.clearRect(0, 0, lienzo.width, lienzo.height);
   }
+}
+
+// Con la cámara en modo espejo (webcam del portátil, la persona mira a la cámara) la imagen que
+// se ve está volteada. Se voltean también las detecciones para que «a tu izquierda / derecha»
+// coincida con la imagen y con el lado de quien está delante. Con la cámara trasera no cambia nada.
+function deteccionesEnVista(preds, W) {
+  if (!espejoActivo()) return preds;
+  return preds.map(p => ({ ...p, bbox: [W - p.bbox[0] - p.bbox[2], p.bbox[1], p.bbox[2], p.bbox[3]] }));
 }
 
 function actualizarMetricasDebug(esc) {
@@ -345,9 +356,9 @@ async function procesarUnFrame() {
   const ahora = performance.now();
   ultimoMsVision = Math.round(ahora - t0);
 
-  const esc = analizarEscena(preds, W, H, brillo);
+  const esc = analizarEscena(deteccionesEnVista(preds, W), W, H, brillo);
   guia.registrarFrame(esc, ahora);
-  dibujarEscena(ctx, lienzo, esc, guia, espejoActivo(), ahora);
+  dibujarEscena(ctx, lienzo, esc, guia, false, ahora);
   actualizarMetricasDebug(esc);
 }
 

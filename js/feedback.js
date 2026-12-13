@@ -37,6 +37,7 @@ export class GestorFeedback {
     this.ultimaFrase = '';
     this.ultimaDecision = 'Aún no se ha tomado ninguna decisión.';
     this.hablando = false;
+    this.prioridadHablando = -1;
     this.audioCtx = null;
 
     if ('speechSynthesis' in window) {
@@ -91,6 +92,7 @@ export class GestorFeedback {
 
   silenciarVoz() {
     this.hablando = false;
+    this.prioridadHablando = -1;
     if ('speechSynthesis' in window) {
       window.speechSynthesis.cancel();
     }
@@ -295,7 +297,16 @@ export class GestorFeedback {
     }
 
     if ('speechSynthesis' in window) {
-      window.speechSynthesis.cancel();
+      // Un aviso menos importante no corta al que se está diciendo (p. ej. un «Sigue…» no corta
+      // un «Para, hay una silla en el camino»): queda en pantalla y en Braille, pero no se habla.
+      const RANGO = { baja: 0, normal: 1, alta: 2, critica: 3 };
+      const rango = RANGO[prioridad] ?? 1;
+      const ocupado = this.estaHablando();
+      if (ocupado && !forzarVoz && rango < this.prioridadHablando) {
+        return { hablado: false, motivoSilencio: 'hablando_algo_mas_importante' };
+      }
+      // Chrome a veces se «traga» la frase si se cancela justo antes de hablar sin que haya nada sonando
+      if (ocupado || window.speechSynthesis.pending) window.speechSynthesis.cancel();
       const u = new SpeechSynthesisUtterance(texto);
       u.lang = 'es-ES';
       if (this.vozEs) u.voice = this.vozEs;
@@ -303,8 +314,14 @@ export class GestorFeedback {
       u.pitch = Number(prefs.tono) || 1.0;
       u.volume = 0.9;
       this.hablando = true;
-      u.onend = () => { this.hablando = false; };
-      u.onerror = () => { this.hablando = false; };
+      this.prioridadHablando = rango;
+      // Solo la frase actual puede marcar el fin (la cancelada también avisa al terminar)
+      const fin = () => {
+        if (this.uttActual === u) { this.hablando = false; this.prioridadHablando = -1; }
+      };
+      this.uttActual = u;
+      u.onend = fin;
+      u.onerror = fin;
       window.speechSynthesis.speak(u);
       return { hablado: true };
     }

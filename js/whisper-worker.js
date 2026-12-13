@@ -18,6 +18,8 @@ const ALUCINACIONES = [
   /^subt[ií]tulos/i,
   /^amara\.org/i,
   /^gracias por ver/i,
+  /^¡?gracias[.!]*$/i,
+  /^(thank you|thanks for watching|you)[.!]*$/i,
   /^suscr[ií]bete/i,
   /^m[uú]sica$/i,
   /^silencio$/i,
