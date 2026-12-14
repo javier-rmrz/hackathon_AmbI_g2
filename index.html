@@ -33,7 +33,7 @@
       <div class="header-right">
         <span id="badgeVision" class="badge badge-off">Cámara apagada</span>
         <span id="badgeVoz" class="badge badge-off">Whisper apagado</span>
-        <button id="btnToggleAula" type="button" class="btn-pill" aria-pressed="false">Modo Aula (Braille)</button>
+        <button id="btnToggleAula" type="button" class="btn-pill" aria-pressed="false">Modo Aula (sin voz)</button>
         <button id="btnMovil" type="button" class="btn-pill" aria-haspopup="dialog">Usar en el móvil</button>
       </div>
     </div>
@@ -43,22 +43,15 @@
     <!-- Estado perceptible (solo se actualiza ante cambios semánticos reales, sin spam) -->
     <p id="estado" role="status" aria-live="polite">Estado: activa la cámara y la voz para empezar.</p>
 
-    <!-- Salida principal accesible (voz/auricular + lector de pantalla / línea Braille) -->
+    <!-- Salida principal accesible (voz/auricular + lector de pantalla) -->
     <p id="mensaje" aria-live="assertive" class="mensaje">Activa la cámara y el micrófono (Whisper local) para empezar.</p>
-
-    <!-- Línea Braille de 40 celdas en una sola franja limpia (aria-hidden para no duplicar lectura) -->
-    <div class="braille-strip" aria-hidden="true">
-      <span class="braille-tag">Línea Braille <strong id="brailleCount" class="braille-count ok">0/40</strong></span>
-      <code id="braillePreview" class="braille-text">Activa cámara y micro Whisper.</code>
-      <code id="brailleDots" class="braille-dots">⠁⠉⠞⠊⠧⠁⠀⠉⠷⠍⠁⠗⠁</code>
-    </div>
 
     <div class="workspace">
       <!-- Izquierda: cámara / lienzo limpio -->
       <div class="escena">
         <div id="escenaPlaceholder" class="escena-placeholder">
           <strong>Vista de cámara (solo para el equipo y la demo)</strong>
-          <span>La persona ciega recibe todo por auricular, vibración y línea Braille.</span>
+          <span>La persona ciega recibe todo por auricular y lector de pantalla, con vibración si está disponible.</span>
         </div>
         <video id="video" playsinline muted hidden></video>
         <img id="imagen" alt="" hidden>
@@ -148,7 +141,7 @@
           <div class="controles">
             <button id="btnCalibrarRuido" type="button" class="btn-chip" disabled>Calibrar ruido del aula (1,5 s)</button>
           </div>
-          <p class="nota">Modo Aula compacta a ≤40 celdas Braille y silencia el TTS. Si detecta habla continua en clase, silencia automáticamente los recordatorios.</p>
+          <p class="nota">Modo Aula silencia la voz del asistente y mantiene las indicaciones en pantalla y la vibración si está disponible. Si detecta habla continua en clase, silencia automáticamente los recordatorios.</p>
         </div>
 
         <div class="ajuste-grupo">

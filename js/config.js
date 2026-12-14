@@ -1,7 +1,7 @@
 /*
  * Configuración central y persistencia local (todo en el dispositivo).
  * Rol Percepción (Javier): umbrales de detección, estabilidad, suavizado y geometría.
- * Rol Interacción (Martín): voz, faro estéreo, Braille 40 celdas, silencio en aula y autonomía.
+ * Rol Interacción (Martín): voz, faro estéreo, silencio en aula y autonomía.
  */
 
 export const CFG_DEFAULT = {
@@ -112,8 +112,7 @@ export function crearPrefsDefault() {
     vibrar: true,
     tonos: true,
     faroEstereo: true,          // pulso sonoro estéreo paneado hacia el asiento en auriculares
-    brailleCompacto: true,      // en Modo Aula, compacta mensajes a <= 40 celdas para línea Braille
-    modoSalida: 'voz',          // 'voz' (auricular) | 'aula' (braille + vibración + tonos, sin TTS)
+    modoSalida: 'voz',          // 'voz' (auricular) | 'aula' (texto + vibración + tonos, sin TTS)
     autoSilencioAula: true,     // suprime recordatorios TTS si detecta habla continua en el aula
     autonomia: 'confirmar',     // 'confirmar' (Nivel Avanzado) | 'directo'
     // Escucha automática también en el móvil: una persona ciega no tiene que buscar ni mantener

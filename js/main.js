@@ -2,7 +2,7 @@
  * Orquestador principal de «¿Dónde me siento?»
  * Interfaz minimalista por fuera, motor completo por dentro:
  *   Señal 1: COCO-SSD local  +  Señal 2: Whisper Tiny local (Web Worker)
- *   Faro sonoro estéreo 3D · Línea Braille ≤40 celdas · Modo Aula · Auto-silencio · Confirmación · Deshacer · «¿Por qué?»
+ *   Faro sonoro estéreo 3D · Modo Aula · Auto-silencio · Confirmación · Deshacer · «¿Por qué?»
  */
 
 import { CFG, cargarPrefs, guardarPrefs } from './config.js';
@@ -30,9 +30,6 @@ const elPlaceholder = $('escenaPlaceholder');
 
 const elEstado = $('estado');
 const elMensaje = $('mensaje');
-const elBraille = $('braillePreview');
-const elBrailleDots = $('brailleDots');
-const elBrailleCount = $('brailleCount');
 
 const elBadgeVision = $('badgeVision');
 const elBadgeVoz = $('badgeVoz');
@@ -72,7 +69,6 @@ const inComandoSim = $('comandoSim');
 
 // Preferencias (con comportamientos inteligentes activos por defecto sin ruido visual)
 const prefs = cargarPrefs();
-prefs.brailleCompacto = true;
 prefs.autoSilencioAula = true;
 prefs.tonos = true;
 
@@ -118,7 +114,7 @@ function revisarCamara() {
       ctx.clearRect(0, 0, lienzo.width, lienzo.height);
       feedback.actualizarEstado(problema + ' Pulsa Reiniciar cámara si no se recupera.');
       feedback.anunciar('La imagen se ha interrumpido. Detengo el guiado. Puedes reiniciar la cámara.', {
-        tipo: 'aviso', prioridad: 'alta', brailleCorto: 'Imagen interrumpida. Reinicia camara',
+        tipo: 'aviso', prioridad: 'alta',
       });
       setBadge(elBadgeVision, 'Imagen interrumpida', 'badge-err');
       logEvento(problema);
@@ -177,14 +173,11 @@ function setBadge(el, texto, clase) {
   el.className = `badge ${clase}`;
 }
 
-// 1) Feedback multimodal (voz, faro estéreo 3D, earcons, vibración, Braille <= 40 celdas)
+// 1) Feedback multimodal (voz, faro estéreo 3D, earcons, vibración)
 let whisper = null;
 const feedback = new GestorFeedback({
   elEstado,
   elMensaje,
-  elBraille,
-  elBrailleDots,
-  elBrailleCount,
   selVoz,
   getPrefs: () => prefs,
   hayHablaAmbiente: () => (whisper ? whisper.hayHablaAmbiente() : false),
@@ -248,7 +241,7 @@ whisper = new ControladorWhisper({
   },
   onHablaAmbiente: (activa) => {
     if (elBadgeAula) elBadgeAula.hidden = !activa;
-    if (activa) logEvento('Habla continua en clase: recordatorios en silencio (Braille/vibración).');
+    if (activa) logEvento('Habla continua en clase: recordatorios en silencio (texto/vibración).');
   },
   onTranscripcion: (texto, origen, ms) => {
     elUltimaTranscripcion.textContent = `«${texto}» (${ms} ms)`;
@@ -258,7 +251,7 @@ whisper = new ControladorWhisper({
 
 function actualizarModoAulaUI() {
   const esAula = prefs.modoSalida === 'aula';
-  btnToggleAula.textContent = esAula ? 'Modo Aula activo (Braille)' : 'Modo Aula (Braille)';
+  btnToggleAula.textContent = esAula ? 'Modo Aula activo (sin voz)' : 'Modo Aula (sin voz)';
   btnToggleAula.setAttribute('aria-pressed', String(esAula));
 }
 
@@ -275,12 +268,11 @@ function aplicarModoSalidaPorVoz(nuevoModo) {
   guardarPrefs(prefs);
   actualizarModoAulaUI();
   if (nuevoModo === 'aula') {
-    feedback.anunciar('Modo aula activado. Solo braille y vibración.', {
+    feedback.anunciar('Modo aula activado. Indicaciones en pantalla y vibración.', {
       tipo: 'ok',
       prioridad: 'alta',
       earcon: 'ok',
       forzarVoz: true,
-      brailleCorto: 'Modo aula: solo Braille',
       motivo: 'Modo aula activado: silencio la voz para no interrumpir en clase.',
     });
   } else {
@@ -289,7 +281,6 @@ function aplicarModoSalidaPorVoz(nuevoModo) {
       prioridad: 'alta',
       earcon: 'ok',
       forzarVoz: true,
-      brailleCorto: 'Modo voz por auricular',
       motivo: 'Modo voz activado por auricular.',
     });
   }
@@ -447,7 +438,7 @@ async function activarCamara() {
     await arrancarFuente(video, false);
     const pantallaFija = await mantenerPantallaEncendida(true);
     feedback.anunciar('Modo cámara.', {
-      tipo: 'ok', prioridad: 'alta', earcon: 'ok', brailleCorto: 'Modo camara',
+      tipo: 'ok', prioridad: 'alta', earcon: 'ok',
     });
     logEvento(`Cámara activada (${idealW}×${idealH}, facingMode: ${facing || 'desconocido'}, espejo: ${inEspejo.checked}, pantalla fija: ${pantallaFija}).`);
   } catch (e) {
@@ -479,7 +470,7 @@ async function alternarMicrofono() {
   if (ok) {
     logEvento('Whisper local activado.');
     feedback.anunciar('Modo micro.', {
-      tipo: 'ok', prioridad: 'alta', earcon: 'ok', brailleCorto: 'Modo micro',
+      tipo: 'ok', prioridad: 'alta', earcon: 'ok',
     });
   }
 }

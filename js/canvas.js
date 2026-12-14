@@ -1,11 +1,24 @@
 /*
  * Dibujo de depuración sobre el canvas (solo para el equipo y la feria de demos;
- * la persona ciega usa voz/faro estéreo, línea Braille aria-live y vibración).
+ * la persona ciega usa voz/faro estéreo, lector de pantalla y vibración).
  */
 
 import { CFG } from './config.js';
-import { direccionCorta, pasosCortos } from './braille.js';
 import { estaDescartado, obstaculoEnCamino } from './perception.js';
+
+// Formatea hora de reloj y lado de forma ultracompacta ("12h", "1h der", "11h izq")
+function direccionCorta(angulo) {
+  if (Math.abs(angulo) < 8) return '12h frente';
+  const hora = Math.round(12 + angulo / 30);
+  const horaTxt = hora <= 0 ? hora + 12 : hora > 12 ? hora - 12 : hora;
+  const lado = angulo < 0 ? 'izq' : 'der';
+  return `${horaTxt}h ${lado}`;
+}
+
+function pasosCortos(distancia, pasoM = 0.7) {
+  const n = Math.max(1, Math.round(distancia / pasoM));
+  return `${n}p`;
+}
 
 export function dibujarEscena(ctx, lienzo, esc, guia, espejoActivo, ahora, fondoSintetico = null) {
   const { W, H } = esc;

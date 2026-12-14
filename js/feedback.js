@@ -3,20 +3,16 @@
  *   1. Voz corta por auricular (Web Speech API, priorizando voces locales)
  *   2. Faro sonoro estéreo 3D (StereoPannerNode) para orientar sin tapar el entorno
  *   3. Tonos suaves / earcons diferenciados (Web Audio API)
- *   4. Salida limpia para lector de pantalla y línea Braille de 40 celdas (aria-live sin spam)
- *   5. Modo Aula (discreto / Braille sin voz) + auto-silencio cuando alguien habla en clase
+ *   4. Salida limpia para lector de pantalla (aria-live sin spam)
+ *   5. Modo Aula (sin voz) + auto-silencio cuando alguien habla en clase
  *   6. Trazabilidad de decisiones («¿por qué actuó / calló?»)
  */
 
-import { aBrailleUnicode, ajustar40Celdas, CELDAS_BRAILLE } from './braille.js';
 
 export class GestorFeedback {
   constructor({
     elEstado,
     elMensaje,
-    elBraille,
-    elBrailleDots,
-    elBrailleCount,
     elMotivo,
     selVoz,
     getPrefs,
@@ -24,9 +20,6 @@ export class GestorFeedback {
   }) {
     this.elEstado = elEstado;
     this.elMensaje = elMensaje;
-    this.elBraille = elBraille;
-    this.elBrailleDots = elBrailleDots;
-    this.elBrailleCount = elBrailleCount;
     this.elMotivo = elMotivo;
     this.selVoz = selVoz;
     this.getPrefs = getPrefs;
@@ -114,35 +107,15 @@ export class GestorFeedback {
     }
   }
 
-  actualizarVistaBraille(textoParaBraille) {
-    const limpio = String(textoParaBraille || '').trim();
-    if (this.elBraille) {
-      this.elBraille.textContent = limpio;
-    }
-    if (this.elBrailleDots) {
-      this.elBrailleDots.textContent = aBrailleUnicode(limpio, CELDAS_BRAILLE);
-    }
-    if (this.elBrailleCount) {
-      const n = limpio.length;
-      this.elBrailleCount.textContent = `${n}/${CELDAS_BRAILLE} celdas`;
-      this.elBrailleCount.className = n <= CELDAS_BRAILLE ? 'braille-count ok' : 'braille-count warn';
-    }
-  }
-
-  mostrarMensajeSilencioso(texto, tipo = 'ok', textoBraille = null) {
+  mostrarMensajeSilencioso(texto, tipo = 'ok') {
     this.ultimaFrase = texto;
-    const prefs = this.getPrefs();
-    const usarCompacto = prefs.modoSalida === 'aula' && prefs.brailleCompacto && textoBraille;
-    const salidaAccesible = usarCompacto ? ajustar40Celdas(textoBraille) : texto;
-
-    this.elMensaje.textContent = salidaAccesible;
+    this.elMensaje.textContent = texto;
     this.elMensaje.className = 'mensaje' + (
       tipo === 'duda' ? ' duda'
       : tipo === 'aviso' ? ' aviso'
       : tipo === 'confirmar' ? ' confirmar'
       : ''
     );
-    this.actualizarVistaBraille(textoBraille ? ajustar40Celdas(textoBraille) : salidaAccesible);
   }
 
   // Tonos breves no intrusivos con Web Audio API (earcons)
@@ -245,7 +218,7 @@ export class GestorFeedback {
   /*
    * Anuncia un mensaje por el canal adecuado al perfil y contexto:
    * - prioridad: 'baja' (recordatorio) | 'normal' | 'alta' | 'critica' (obstáculo)
-   * - Si estamos en Modo Aula => NO habla por voz, usa Braille (<=40 celdas) + vibración + tono suave.
+   * - Si estamos en Modo Aula => NO habla por voz, usa texto en pantalla + vibración + tono suave.
    * - Si autoSilencioAula está activo y hay habla continua en clase => suprime voz en prioridad baja.
    */
   anunciar(texto, {
@@ -253,11 +226,10 @@ export class GestorFeedback {
     prioridad = 'normal',
     earcon = null,
     forzarVoz = false,
-    brailleCorto = null,
     motivo = null,
   } = {}) {
     const prefs = this.getPrefs();
-    this.mostrarMensajeSilencioso(texto, tipo, brailleCorto);
+    this.mostrarMensajeSilencioso(texto, tipo);
 
     if (tipo === 'aviso' || prioridad === 'critica') {
       this.vibrar([240, 80, 240]);
@@ -281,14 +253,14 @@ export class GestorFeedback {
       this.hayHablaAmbiente();
 
     if (modoAula) {
-      this.actualizarEstado('Modo aula (silencioso): indicación enviada a línea braille y vibración.');
-      this.registrarMotivo(motivo || 'Modo aula activo: no hablo en voz alta para no interrumpir la clase; texto enviado a línea Braille.');
+      this.actualizarEstado('Modo aula (silencioso): indicación mostrada en pantalla; vibración si está disponible.');
+      this.registrarMotivo(motivo || 'Modo aula activo: no hablo en voz alta para no interrumpir la clase; indicación mostrada en pantalla.');
       return { hablado: false, motivoSilencio: 'modo_aula' };
     }
 
     if (silencioPorHablaClase) {
-      this.actualizarEstado('Habla detectada en el aula: recordatorio solo por braille y vibración.');
-      this.registrarMotivo('No hablé en el recordatorio porque detecté habla continua en el aula; lo envié solo a línea Braille y vibración.');
+      this.actualizarEstado('Habla detectada en el aula: recordatorio en pantalla y vibración si está disponible.');
+      this.registrarMotivo('No hablé en el recordatorio porque detecté habla continua en el aula; lo mostré en pantalla y solicité vibración si está disponible.');
       return { hablado: false, motivoSilencio: 'habla_ambiente' };
     }
 
@@ -298,7 +270,7 @@ export class GestorFeedback {
 
     if ('speechSynthesis' in window) {
       // Un aviso menos importante no corta al que se está diciendo (p. ej. un «Sigue…» no corta
-      // un «Para, hay una silla en el camino»): queda en pantalla y en Braille, pero no se habla.
+      // un «Para, hay una silla en el camino»): queda en pantalla, pero no se habla.
       const RANGO = { baja: 0, normal: 1, alta: 2, critica: 3 };
       const rango = RANGO[prioridad] ?? 1;
       const ocupado = this.estaHablando();

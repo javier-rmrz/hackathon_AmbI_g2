@@ -106,46 +106,6 @@ h2 { margin: 0 0 .5rem; font-size: .92rem; text-transform: uppercase; letter-spa
 .mensaje.duda      { background: #2d2511; border-left-color: #ffb300; }
 .mensaje.aviso     { background: #331416; border-left-color: #ef5350; }
 
-/* Franja compacta de Línea Braille (40 celdas) */
-.braille-strip {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: .45rem .85rem;
-  background: #141821;
-  border: 1px solid #262e3d;
-  border-radius: 8px;
-  padding: .45rem .85rem;
-  margin-bottom: .95rem;
-  font-size: .88rem;
-}
-.braille-tag {
-  color: #9aa7b8;
-  display: inline-flex;
-  align-items: center;
-  gap: .4rem;
-  white-space: nowrap;
-}
-.braille-count {
-  font-size: .76rem;
-  padding: .08rem .42rem;
-  border-radius: 999px;
-}
-.braille-count.ok   { background: #13311c; color: #81c784; }
-.braille-count.warn { background: #36290e; color: #ffd54f; }
-.braille-text {
-  color: #eef6ff;
-  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
-}
-.braille-dots {
-  color: #7dbbff;
-  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
-  font-size: 1rem;
-  margin-left: auto;
-  overflow-x: auto;
-  white-space: nowrap;
-}
-
 /* Rejilla principal limpia */
 .workspace {
   display: grid;
@@ -495,7 +455,6 @@ dialog#dlgMovil h3 { margin: 0 0 .35rem; font-size: .95rem; color: #90caf9; }
   .acciones-grid button { min-height: 48px; }
   .acciones-grid .btn-prim { min-height: 64px; font-size: 1.15rem; }
   .btn-pill, .btn-chip { min-height: 40px; }
-  .braille-dots { margin-left: 0; }
 }
 
 @media (prefers-reduced-motion: reduce) {
