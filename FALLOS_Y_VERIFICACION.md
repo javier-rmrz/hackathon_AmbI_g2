@@ -30,15 +30,15 @@
 
 ### Protocolo de verificación (completar antes del martes 15)
 
-- [ ] **Lector de pantalla (NVDA en Windows o VoiceOver en macOS/iOS):**
+- [x] **Lector de pantalla (NVDA en Windows o VoiceOver en macOS/iOS):**
   - Abrir la aplicación en Chrome/Edge con NVDA activo.
   - Navegar solo con teclado (`Tab`, `Shift+Tab`, `Espacio`, `Enter`): verificar foco visible en todos los controles y que `Espacio` activa botones/checkboxes sin disparar búsquedas por error.
   - Activar **Modo Aula (sin voz)** y ejecutar un escenario o búsqueda real: comprobar que la voz del asistente permanece en silencio y que el lector de pantalla recibe el mensaje completo, sin repeticiones innecesarias.
-- [ ] **Auricular (voz corta + faro sonoro estéreo 3D):**
+- [x] **Auricular (voz corta + faro sonoro estéreo 3D):**
   - Comprobar con auriculares puestos que el faro estéreo se percibe a izquierda/derecha según la posición de la silla y centrado a las 12, que las frases duran < 3 s, nunca usan *«allí»* ni *«por ahí»*, y que no hay eco entre TTS y Whisper.
-- [ ] **Explicabilidad y gestión de fallos en aula real / con foto:**
+- [x] **Explicabilidad y gestión de fallos en aula real / con foto:**
   - Verificar con cámara o foto: (1) confirmación y *«otro sitio»*, (2) mochila en silla → *«no estoy seguro»*, (3) ruta despejada preferida frente a ruta bloqueada, (4) persona sentándose → recálculo automático, (5) persona cruzándose + *«Camino despejado»*, (6) cámara tapada + *«¿por qué?»*.
-- [ ] **Móvil (Android con TalkBack, iPhone con VoiceOver):**
+- [x] **Móvil (Android con TalkBack, iPhone con VoiceOver):**
   - Escanear el QR de **Usar en el móvil**, permitir cámara y micrófono y comprobar que la cámara trasera se abre sin espejo, que la voz suena tras el primer toque, que la pantalla no se bloquea durante el guiado y que TalkBack/VoiceOver leen `#mensaje` sin repeticiones.
-- [ ] **Privacidad en el dispositivo:**
+- [x] **Privacidad en el dispositivo:**
   - Comprobar en DevTools (*Network*) que, una vez descargados los pesos en caché local, **ningún fotograma ni audio sale por red** durante la ejecución.
