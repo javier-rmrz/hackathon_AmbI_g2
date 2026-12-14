@@ -217,6 +217,8 @@ whisper = new ControladorWhisper({
       feedback.tocarTono('escuchando');
     } else if (estado === 'procesando') {
       setBadge(elBadgeVoz, 'Transcribiendo…', 'badge-warn');
+      // Aviso sonoro de «te he oído»: la persona sabe que el asistente recibió lo que dijo
+      feedback.tocarTono('oido');
     } else if (estado === 'cargando') {
       setBadge(elBadgeVoz, 'Cargando Whisper…', 'badge-info');
     } else if (estado === 'error') {
@@ -626,6 +628,15 @@ document.addEventListener('keydown', (e) => {
   if (enTexto) return;
 
   if (e.key === 'Escape') { guia.callar(); return; }
+
+  if ((e.key === 'l' || e.key === 'L') && !e.ctrlKey && !e.altKey) {
+    guia.iniciarBusqueda({ criterio: 'lejos' });
+    return;
+  }
+  if ((e.key === 'h' || e.key === 'H') && !e.ctrlKey && !e.altKey) {
+    guia.decirAyuda();
+    return;
+  }
 
   if ((e.key === 'v' || e.key === 'V') && !e.ctrlKey && !e.altKey) {
     if (whisper.microActivo && whisper.modeloListo) {

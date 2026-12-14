@@ -33,6 +33,9 @@ export const CFG_DEFAULT = {
   distanciaLlegadaClipM: 1.6, // si desaparece abajo estando más cerca de esto => llegada probable
   anchoPasillo: 0.09,         // medio ancho del corredor hacia el asiento (fracción de W)
   penalizacionObstaculoM: 1.4,// coste extra (m) al puntuar un asiento con obstáculo en el camino
+  penalizacionObjetoEncimaM: 3,// sin libres, un dudoso con objeto encima va detrás de uno de confianza baja
+  margenLadoGrados: 6,        // «a la izquierda/derecha»: el asiento tiene que estar al menos así de girado
+  pesoApartado: 6,            // «sitio apartado»: cuánto pesa estar lejos de otras personas frente a la distancia
 
   // Calidad de imagen (estado perceptible si la cámara está tapada o muy oscura)
   brilloMinimo: 24,           // luma media [0..255] por debajo de la cual avisamos

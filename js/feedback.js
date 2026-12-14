@@ -143,6 +143,14 @@ export class GestorFeedback {
 
       if (tipo === 'escuchando') {
         nota(660, 0, 0.07, 0.05);
+      } else if (tipo === 'oido') {
+        // «Te he oído, estoy pensando»: dos notas suaves hacia arriba
+        nota(660, 0, 0.05, 0.04);
+        nota(880, 0.07, 0.06, 0.04);
+      } else if (tipo === 'noEntendido') {
+        // «Te oí pero no es una orden»: dos notas suaves hacia abajo, más bajas que la duda
+        nota(440, 0, 0.06, 0.04);
+        nota(370, 0.08, 0.08, 0.04);
       } else if (tipo === 'encontrado') {
         nota(523.25, 0, 0.09, 0.07);
         nota(659.25, 0.09, 0.12, 0.07);

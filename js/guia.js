@@ -18,6 +18,71 @@ import {
   suavizarObjetivo,
 } from './perception.js';
 
+// Cómo se dice cada criterio en las frases («Sitio libre más alejado, a las 2…»)
+const ETIQUETA_CRITERIO = {
+  cercano: 'más cercano',
+  lejos: 'más alejado',
+  apartado: 'más apartado de la gente',
+  izquierda: 'a tu izquierda',
+  derecha: 'a tu derecha',
+};
+
+// Separación (fracción del ancho de imagen) entre un asiento y la persona u ocupado más cercano
+function separacionDePersonas(esc, asiento) {
+  const gente = [
+    ...esc.obstaculos.filter(o => o.class === 'person').map(o => ({ cx: o.cx, cy: o.bbox[1] + o.bbox[3] / 2 })),
+    ...esc.ocupados.map(o => ({ cx: o.cx, cy: o.cy })),
+  ];
+  if (gente.length === 0) return 1;
+  const W = Math.max(esc.W, 1);
+  return Math.min(...gente.map(g => Math.hypot(asiento.cx - g.cx, asiento.cy - g.cy) / W));
+}
+
+// Palabras de las órdenes. Si Whisper oye una palabra «casi igual» (una letra cambiada, p. ej.
+// «isquierda», «asiendo», «siguente»), se corrige a la más parecida antes de interpretar.
+const VOCABULARIO = [
+  'donde', 'siento', 'sentarme', 'sentar', 'asiento', 'asientos', 'sitio', 'sitios', 'silla', 'sillas',
+  'libre', 'libres', 'buscar', 'busca', 'busco', 'hueco', 'plaza', 'otro', 'siguiente', 'cambiar',
+  'deshacer', 'descarta', 'repite', 'repetir', 'calla', 'callate', 'silencio', 'detente', 'cancela',
+  'adelante', 'confirma', 'perfecto', 'vamos', 'reinicia', 'reiniciar', 'explica', 'motivo', 'resumen',
+  'alrededor', 'izquierda', 'derecha', 'lejos', 'alejado', 'lejano', 'fondo', 'apartado', 'tranquilo',
+  'cerca', 'cercano', 'ayuda', 'ayudame', 'opciones', 'modo', 'aula', 'clase', 'guiame',
+];
+
+function distanciaEdicion(a, b) {
+  if (Math.abs(a.length - b.length) > 2) return 99;
+  const d = Array.from({ length: a.length + 1 }, (_, i) => [i]);
+  for (let j = 1; j <= b.length; j++) d[0][j] = j;
+  for (let i = 1; i <= a.length; i++) {
+    for (let j = 1; j <= b.length; j++) {
+      d[i][j] = Math.min(
+        d[i - 1][j] + 1,
+        d[i][j - 1] + 1,
+        d[i - 1][j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1)
+      );
+    }
+  }
+  return d[a.length][b.length];
+}
+
+// Palabras reales que se parecen a una orden pero no lo son: no se tocan («calle» no es «calla»)
+const NO_CORREGIR = new Set(['calle', 'calles', 'libro', 'libros', 'sillon', 'sillas', 'plazo', 'plazos', 'cerdo', 'cerco', 'busco']);
+
+export function corregirPalabras(t) {
+  return t.split(' ').map(p => {
+    if (p.length < 5 || VOCABULARIO.includes(p) || NO_CORREGIR.has(p)) return p;
+    const max = p.length >= 8 ? 2 : 1;
+    let mejor = null;
+    let mejorD = max + 1;
+    for (const v of VOCABULARIO) {
+      if (v[0] !== p[0]) continue; // misma primera letra: evita cambiar palabras que no son órdenes
+      const dEd = distanciaEdicion(p, v);
+      if (dEd < mejorD) { mejorD = dEd; mejor = v; }
+    }
+    return mejor || p;
+  }).join(' ');
+}
+
 export class MotorGuia {
   constructor({ feedback, getPrefs, onEstadoCambio, onEscenaLog }) {
     this.feedback = feedback;
@@ -44,6 +109,8 @@ export class MotorGuia {
     this.descartados = [];
     this.ultimaEscena = null;
     this.modoEstatico = false; // foto o escenario de prueba
+    this.criterio = 'cercano'; // cercano | lejos | apartado | izquierda | derecha
+    this.sinSitioEnLado = false;
   }
 
   setFase(nuevaFase, descripcionEstado) {
@@ -115,21 +182,54 @@ export class MotorGuia {
     }
   }
 
-  // Selecciona el asiento libre más seguro (combinando cercanía + pasillo despejado)
+  // Coste de un candidato según lo que ha pedido la persona (feria, grupo 8: «más acciones»):
+  //   cercano  -> el más cercano (por defecto)      lejos    -> el más alejado (p. ej. al fondo)
+  //   apartado -> el más separado de otras personas izquierda / derecha -> solo los de ese lado
+  // En todos se sigue penalizando el pasillo bloqueado (ruta segura).
+  costeSegunCriterio(esc, cand) {
+    const a = cand.asiento;
+    const pen = cand.obs ? CFG.penalizacionObstaculoM : 0;
+    switch (this.criterio) {
+      case 'lejos':
+        return -a.distancia + pen;
+      case 'apartado':
+        return a.distancia * 0.25 - separacionDePersonas(esc, a) * CFG.pesoApartado + pen;
+      default:
+        return cand.coste;
+    }
+  }
+
+  // Selecciona el asiento libre más seguro (combinando el criterio pedido + pasillo despejado)
   elegirAsientoConMotivo(esc, ahora) {
     const noDescartado = (a) => !estaDescartado(a, this.descartados, esc.W, ahora);
     const estable = (a, soloSeguro) => this.modoEstatico || esEstable(a, this.historial, esc.W, ahora, soloSeguro);
+    const lado = this.criterio === 'izquierda' ? -1 : this.criterio === 'derecha' ? 1 : 0;
+    const enLado = (a) => !lado || a.angulo * lado > CFG.margenLadoGrados;
+    const etiqueta = ETIQUETA_CRITERIO[this.criterio] || '';
+    this.sinSitioEnLado = false;
 
-    const seguros = esc.libres
-      .filter(a => noDescartado(a) && estable(a, true))
+    const ordenar = (lista) => lista
       .map(a => puntuarCandidato(esc, a))
-      .sort((a, b) => a.coste - b.coste);
+      .map(c => ({ ...c, orden: this.costeSegunCriterio(esc, c) }))
+      .sort((a, b) => a.orden - b.orden);
+
+    const segurosTodos = esc.libres.filter(a => noDescartado(a) && estable(a, true));
+    let seguros = ordenar(segurosTodos.filter(enLado));
+    // Si en ese lado no hay ninguno, se dice y se propone el más cercano del otro lado
+    if (lado && seguros.length === 0 && segurosTodos.length > 0) {
+      this.sinSitioEnLado = true;
+      seguros = ordenar(segurosTodos).sort((a, b) => a.coste - b.coste);
+    }
 
     if (seguros.length > 0) {
       const elegido = seguros[0];
       const masCercanoPuro = [...seguros].sort((a, b) => a.asiento.distancia - b.asiento.distancia)[0];
       let motivo;
-      if (!elegido.obs && masCercanoPuro.asiento !== elegido.asiento && masCercanoPuro.obs) {
+      if (this.sinSitioEnLado) {
+        motivo = `Pediste un sitio ${etiqueta}, pero no veo ninguno libre en ese lado; te propongo el más cercano.`;
+      } else if (this.criterio !== 'cercano') {
+        motivo = `Pediste un sitio ${etiqueta}: de ${seguros.length} libres, este es el que mejor cumple${elegido.obs ? `, aunque tiene ${elegido.obs.nombre} en el camino` : ' y tiene el camino despejado'}.`;
+      } else if (!elegido.obs && masCercanoPuro.asiento !== elegido.asiento && masCercanoPuro.obs) {
         motivo = `Elegí el sitio ${direccion(elegido.asiento.angulo)} porque tiene el camino despejado (el más cercano tenía ${masCercanoPuro.obs.nombre} delante).`;
       } else {
         motivo = `Asiento estable libre (>1 s) y más cercano (${pasos(elegido.asiento.distancia)})${elegido.obs ? `, con ${elegido.obs.nombre} en el camino` : ' con camino despejado'}.`;
@@ -137,20 +237,24 @@ export class MotorGuia {
       return { asiento: elegido.asiento, obs: elegido.obs, motivo };
     }
 
+    // Sin libres: dudosos. Primero los de confianza baja y, al final, los que tienen un objeto
+    // encima (feria, grupo 9: un objeto en la silla suele ser de alguien que se ha levantado).
     const dudosos = esc.dudosos
       .filter(a => noDescartado(a) && estable(a, false))
       .map(a => puntuarCandidato(esc, a))
-      .sort((a, b) => a.coste - b.coste);
+      .map(c => ({ ...c, orden: c.coste + (c.asiento.motivo === 'objeto encima' ? CFG.penalizacionObjetoEncimaM : 0) }))
+      .sort((a, b) => a.orden - b.orden);
 
     if (dudosos.length > 0) {
       const elegido = dudosos[0];
-      const razonDuda = elegido.asiento.motivo === 'objeto encima'
-        ? `detecté ${elegido.asiento.objetoEncima || 'un objeto'} encima`
+      const conObjeto = elegido.asiento.motivo === 'objeto encima';
+      const razonDuda = conObjeto
+        ? `detecté ${elegido.asiento.objetoEncima || 'un objeto'} encima (puede ser de alguien que se ha levantado)`
         : `la confianza visual es baja (${Math.round(elegido.asiento.score * 100)} %)`;
       return {
         asiento: elegido.asiento,
         obs: elegido.obs,
-        motivo: `No hay sitios 100 % seguros; propongo este como dudoso porque ${razonDuda}.`,
+        motivo: `No hay sitios libres seguros; propongo este como dudoso porque ${razonDuda}. Por eso te pido confirmación.`,
       };
     }
 
@@ -161,15 +265,21 @@ export class MotorGuia {
     const dir = direccion(a.angulo);
     const dist = pasos(a.distancia);
     if (a.estado === 'dudoso') {
-      const detalle = a.motivo === 'objeto encima'
-        ? `Parece tener ${a.objetoEncima || 'algo'} encima. `
-        : '';
-      return `Posible sitio libre ${dir}, ${dist}. ${detalle}No estoy seguro.`;
+      if (a.motivo === 'objeto encima') {
+        return `No veo sitios libres. Hay uno ${dir}, ${dist}, con ${a.objetoEncima || 'algo'} encima: puede estar ocupado por alguien que se ha levantado.`;
+      }
+      return `Posible sitio libre ${dir}, ${dist}. No estoy seguro.`;
     }
-    return `Sitio libre ${dir}, ${dist}.`;
+    if (this.sinSitioEnLado) {
+      return `No veo sitios libres ${ETIQUETA_CRITERIO[this.criterio]}. El más cercano está ${dir}, ${dist}.`;
+    }
+    // «Más alejado» / «más apartado» se dicen; izquierda/derecha ya van en la dirección
+    const etiqueta = this.criterio === 'lejos' || this.criterio === 'apartado'
+      ? ` ${ETIQUETA_CRITERIO[this.criterio]}:` : '';
+    return `Sitio libre${etiqueta} ${dir}, ${dist}.`;
   }
 
-  iniciarBusqueda({ limpiarDescartados = false, silenciosoInicio = false } = {}) {
+  iniciarBusqueda({ limpiarDescartados = false, silenciosoInicio = false, criterio = 'cercano' } = {}) {
     if (!this.ultimaEscena && this.fase === 'inactivo') {
       this.feedback.anunciar('Primero activa la cámara o carga una foto.', {
         tipo: 'duda',
@@ -180,6 +290,7 @@ export class MotorGuia {
     }
     const ahora = performance.now();
     if (limpiarDescartados) this.descartados = [];
+    this.criterio = ETIQUETA_CRITERIO[criterio] ? criterio : 'cercano';
 
     this.objetivo = null;
     this.ultimoObstaculoClave = null;
@@ -189,7 +300,8 @@ export class MotorGuia {
     this.avisoBuscandoDado = false;
     this.ultimoAvisoT = 0;
 
-    this.setFase('buscando', 'Buscando el asiento libre más seguro…');
+    const etiqueta = this.criterio !== 'cercano' ? ` ${ETIQUETA_CRITERIO[this.criterio]}` : '';
+    this.setFase('buscando', `Buscando el asiento libre${etiqueta || ' más seguro'}…`);
 
     if (this.ultimaEscena && !this.ultimaEscena.oscura) {
       const res = this.elegirAsientoConMotivo(this.ultimaEscena, ahora);
@@ -201,7 +313,7 @@ export class MotorGuia {
 
     if (!silenciosoInicio) {
       this.avisoBuscandoDado = true;
-      this.feedback.anunciar('Buscando sitio libre.', {
+      this.feedback.anunciar(`Buscando sitio libre${etiqueta}.`, {
         tipo: 'ok',
         prioridad: 'normal',
         earcon: 'ok',
@@ -225,11 +337,14 @@ export class MotorGuia {
     const obs = obsPre !== undefined ? obsPre : obstaculoEnCamino(esc, asiento);
     const avisoObs = obs ? ` Cuidado, hay ${obs.nombre} en el camino: ve ${obs.rodear}.` : '';
     const tipo = asiento.estado === 'dudoso' ? 'duda' : (prefs.autonomia === 'confirmar' ? 'confirmar' : 'ok');
+    // Una silla con un objeto encima puede ser de alguien que se ha levantado (feria, grupo 9):
+    // nunca se guía hacia ella sin preguntar, aunque el modo sea «guiado directo».
+    const pedirConfirmacion = prefs.autonomia === 'confirmar' || asiento.motivo === 'objeto encima';
 
-    if (prefs.autonomia === 'confirmar') {
+    if (pedirConfirmacion) {
       this.setFase('confirmando', 'Asiento propuesto. Esperando confirmación (di sí, otro o calla).');
       this.feedback.anunciar(
-        `${this.fraseAsiento(asiento)}${avisoObs} ¿Te guío a ese sitio? Di sí, otro o calla.`,
+        `${this.fraseAsiento(asiento)}${avisoObs} ¿Te guío ${asiento.motivo === 'objeto encima' ? 'de todos modos' : 'a ese sitio'}? Di sí, otro o calla.`,
         {
           tipo,
           prioridad: 'alta',
@@ -374,10 +489,14 @@ export class MotorGuia {
       return;
     }
     const l = esc.libres.length;
-    const d = esc.dudosos.length;
+    const conObjeto = esc.dudosos.filter(a => a.motivo === 'objeto encima').length;
+    const d = esc.dudosos.length - conObjeto;
     const o = esc.ocupados.length;
     const partes = [l === 1 ? '1 sitio libre' : `${l} sitios libres`];
     if (d > 0) partes.push(d === 1 ? '1 dudoso' : `${d} dudosos`);
+    if (conObjeto > 0) {
+      partes.push(conObjeto === 1 ? '1 con cosas encima, puede estar ocupado' : `${conObjeto} con cosas encima, pueden estar ocupados`);
+    }
     partes.push(o === 1 ? '1 ocupado' : `${o} ocupados`);
     this.feedback.anunciar(`Veo ${partes.join(', ')}.`, {
       tipo: l > 0 ? 'ok' : 'duda',
@@ -451,7 +570,8 @@ export class MotorGuia {
       } else {
         if (!this.avisoBuscandoDado && (ahora - this.inicioBusquedaT > CFG.retardoBuscandoMs)) {
           this.avisoBuscandoDado = true;
-          this.feedback.anunciar('Buscando sitio libre.', {
+          const etq = this.criterio !== 'cercano' ? ` ${ETIQUETA_CRITERIO[this.criterio]}` : '';
+          this.feedback.anunciar(`Buscando sitio libre${etq}.`, {
             tipo: 'ok', prioridad: 'normal',
           });
         } else if (ahora - this.inicioBusquedaT > 3200 && ahora - this.ultimoAvisoT > CFG.intervaloSinSitioMs) {
@@ -561,8 +681,11 @@ export class MotorGuia {
 
     // Regla #1: nunca afirmar libre si pasó a dudoso
     if (cambioADudoso) {
+      const textoDudoso = sigueCandidato.motivo === 'objeto encima'
+        ? `Cuidado, ahora veo ${sigueCandidato.objetoEncima || 'algo'} en el sitio ${direccion(this.objetivo.angulo)}: puede estar ocupado. Di «otro» para buscar otro.`
+        : `Cuidado, ya no estoy seguro de que el sitio ${direccion(this.objetivo.angulo)} esté libre. Di «otro» si prefieres cambiar.`;
       this.feedback.anunciar(
-        `Cuidado, ya no estoy seguro de que el sitio ${direccion(this.objetivo.angulo)} esté libre. Di «otro» si prefieres cambiar.`,
+        textoDudoso,
         {
           tipo: 'duda',
           prioridad: 'alta',
@@ -653,22 +776,33 @@ export class MotorGuia {
     }
   }
 
+  // Lee en voz alta las órdenes disponibles («ayuda», «qué puedo decir»)
+  decirAyuda() {
+    this.feedback.anunciar(
+      'Puedes decir: dónde me siento, más lejos, sitio apartado, a la izquierda, a la derecha, sí, otro sitio, repite, qué ves, por qué, modo aula o calla.',
+      { tipo: 'ok', prioridad: 'alta', earcon: 'ok', motivo: 'Has pedido la lista de órdenes de voz.' }
+    );
+  }
+
   // Intérprete tolerante de comandos transcritos por Whisper (español)
   procesarComando(textoBruto, origen = 'voz', onCambioModo = null) {
     const limpio = String(textoBruto || '').trim();
     if (!limpio) return { accion: 'vacio' };
 
-    const t = limpio
+    const normal = limpio
       .toLowerCase()
       .normalize('NFD')
       .replace(/[\u0300-\u036f]/g, '')
-      .replace(/[¿?¡!.,;:()\[\]]/g, ' ')
+      .replace(/[¿?¡!.,;:()\[\]«»"]/g, ' ')
       .replace(/\s+/g, ' ')
       .trim();
 
-    if (!t || t.length < 2) return { accion: 'ruido' };
+    if (!normal || normal.length < 2) return { accion: 'ruido' };
 
-    this.onEscenaLog(`[${origen}] «${limpio}»`);
+    // Feria (grupos 6 y 10): a Whisper Tiny le cuesta reconocer algunas palabras. Se corrigen las
+    // que se parecen mucho a una palabra de orden («isquierda» -> «izquierda», «asiendo» -> «asiento»).
+    const t = corregirPalabras(normal);
+    this.onEscenaLog(`[${origen}] «${limpio}»${t !== normal ? ` (corregido: «${t}»)` : ''}`);
 
     // 1) Parar / Callar
     if (/\b(calla|callate|para|detente|silencio|stop|cancela|cancelar|basta|salir)\b/.test(t)) {
@@ -692,54 +826,87 @@ export class MotorGuia {
       return { accion: 'modo_voz', texto: limpio };
     }
 
-    // 4) Confirmación cuando hay asiento propuesto
+    // 4) Qué sitio quiere (feria, grupo 8: «más acciones», p. ej. un sitio más alejado).
+    //    Funciona solo («más lejos») o dentro de la frase («dónde me siento lejos de la gente»).
+    const criterio =
+      /\b(apartad\w*|tranquil\w*|sin gente|lejos de la gente|lejos de (las )?personas|sin nadie|nadie al lado|(sitio|asiento|silla) sol[oa])\b/.test(t) ? 'apartado'
+        : /\b(lejo\w*|alejad\w*|lejan\w*|al fondo|del fondo|mas atras)\b/.test(t) ? 'lejos'
+          : /\bizquierd\w*/.test(t) ? 'izquierda'
+            : /\bderech\w*/.test(t) ? 'derecha'
+              : /\b(cerca\w*|cercan\w*|proxim\w*)\b/.test(t) ? 'cercano'
+                : null;
+    if (criterio) {
+      this.iniciarBusqueda({ criterio });
+      return { accion: 'buscar', criterio, texto: limpio };
+    }
+
+    // «Otra vez» / «no te he oído» piden repetir, no rechazar el sitio (llevan «otra» y «no»)
+    if (/\b(otra vez|repite|repetir|no te (he )?oido|no te oigo|no te entiendo|no te he entendido)\b/.test(t)) {
+      this.repetirUltimaIndicacion();
+      return { accion: 'repetir', texto: limpio };
+    }
+
+    // 5) Confirmación cuando hay asiento propuesto
     if (this.fase === 'confirmando') {
-      if (/\b(si|vale|adelante|guiame|guia|vamos|confirma|confirmar|ok|de acuerdo|claro|perfecto)\b/.test(t)) {
+      if (/\b(si|sip|vale|adelante|guiame|guia|vamos|confirma|confirmar|ok|okey|okay|de acuerdo|claro|perfecto|dale|venga|bueno|correcto|exacto|afirmativo|por favor|yes)\b/.test(t)) {
         this.confirmarObjetivo();
         return { accion: 'confirmar', texto: limpio };
       }
-      if (/\b(no|otro|siguiente|ese no|deshacer|cambiar|ignora|descarta|descartar)\b/.test(t)) {
+      if (/\b(no|nope|otro|otra|siguiente|ese no|deshacer|cambiar|ignora|descarta|descartar|tampoco)\b/.test(t)) {
         this.descartarYBuscarOtro();
         return { accion: 'deshacer', texto: limpio };
       }
     }
 
-    // 5) Deshacer / cambiar de asiento
-    if (/\b(otro sitio|otro asiento|otro|siguiente|ese no|deshacer|cambia|cambiar|ignora|descarta)\b/.test(t)) {
+    // 6) Repetir indicación
+    if (/\b(de nuevo|como|perdona)\b/.test(t)) {
+      this.repetirUltimaIndicacion();
+      return { accion: 'repetir', texto: limpio };
+    }
+
+    // 7) Deshacer / cambiar de asiento
+    if (/\b(otro sitio|otro asiento|otro|otra|siguiente|ese no|deshacer|cambia|cambiar|ignora|descarta)\b/.test(t)) {
       this.descartarYBuscarOtro();
       return { accion: 'deshacer', texto: limpio };
     }
 
-    // 6) Reiniciar descartados
+    // 8) Reiniciar descartados
     if (/\b(reinicia|reiniciar|reset|todos)\b/.test(t)) {
       this.iniciarBusqueda({ limpiarDescartados: true });
       return { accion: 'reiniciar', texto: limpio };
     }
 
-    // 7) Consultar entorno
+    // 9) Consultar entorno
     if (/\b(estado|que ves|cuantos|alrededor|que hay|resumen)\b/.test(t)) {
       this.describirEntorno();
       return { accion: 'estado', texto: limpio };
     }
 
-    // 8) Repetir indicación
-    if (/\b(otra vez|repite|repetir|de nuevo|como|perdona)\b/.test(t)) {
-      this.repetirUltimaIndicacion();
-      return { accion: 'repetir', texto: limpio };
+    // 10) Ayuda: lista de órdenes
+    if (/\b(ayuda|ayudame|que puedo decir|que digo|opciones|comandos|ordenes)\b/.test(t) &&
+      !/(sient|sentar|asient|silla|sitio)/.test(t)) {
+      this.decirAyuda();
+      return { accion: 'ayuda', texto: limpio };
     }
 
-    // 9) Buscar asiento
-    // Tolerante con lo que Whisper Tiny suele oír mal: «sentó», «siente», «asientos», «sillas»…
-    if (/\b(donde|dond\w*|sitio\w*|asiento\w*|silla\w*|sentar\w*|sient\w*|sento|sente|buscar|busca\w*|libre\w*|guiame|guia)\b/.test(t)) {
+    // 11) Buscar asiento
+    // Tolerante con lo que Whisper Tiny suele oír mal o junta: «sentó», «siente», «mesiento», «asientos»…
+    if (/(sient|sento|sente|sentar|asient|silla|sitio|hueco|plaza|libre|busca|dond|guiame|\bguia\b)/.test(t)) {
       this.iniciarBusqueda();
       return { accion: 'buscar', texto: limpio };
     }
 
+    // No entendido. Si la persona lo pidió (botón, teclado) o hay un sitio pendiente de confirmar,
+    // se dice en voz alta. En escucha automática, la clase habla y no se puede contestar a todo,
+    // pero se da un tono corto y se muestra en pantalla: así sabe que la oyó (feria, grupos 6 y 10).
     if (origen !== 'vad' || this.fase === 'confirmando') {
       this.feedback.anunciar(
-        `No entendí «${limpio}». Puedes decir: dónde me siento, sí, otro sitio, qué ves, por qué, modo aula o calla.`,
+        `No entendí «${limpio}». Puedes decir: dónde me siento, más lejos, sí, otro sitio, qué ves, por qué, ayuda o calla.`,
         { tipo: 'duda', prioridad: 'alta', earcon: 'duda' }
       );
+    } else if (normal.split(' ').length <= 6 && !this.feedback.hayHablaAmbiente()) {
+      this.feedback.tocarTono('noEntendido');
+      this.feedback.mostrarMensajeSilencioso(`Te oí («${limpio}») pero no es una orden. Di «ayuda» para oír las órdenes.`, 'duda');
     }
     return { accion: 'desconocido', texto: limpio };
   }

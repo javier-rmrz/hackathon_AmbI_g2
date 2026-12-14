@@ -42,6 +42,7 @@ Señal 2: Micrófono ──► VAD adaptativo / PTT + Whisper Tiny (Web Worker W
 4. **Confirmación, deshacer y explicabilidad:**
    - **Confirmación:** pregunta *«¿Te guío a ese sitio? Di sí, otro o calla»* (configurable a guiado directo).
    - **Deshacer real (*«otro sitio»* / *«deshacer»* / `N`):** descarta ese asiento durante 30 s y propone inmediatamente el siguiente más seguro.
+   - **Elegir qué sitio (*«más lejos»*, *«sitio apartado»*, *«a la izquierda»*, *«a la derecha»* / `L`):** además del más cercano, se puede pedir el más alejado, el más separado de otras personas o uno de un lado. *«Ayuda»* (`H`) lee todas las órdenes.
    - **Explicabilidad (*«¿por qué?»* / `P`):** explica por qué eligió esa silla (ej. pasillo despejado frente a otra bloqueada), por qué la marcó dudosa o por qué decidió callar.
 5. **Gestión de fallos previstos:**
    - Separación estricta `libre` / `dudoso` (mochila encima o confianza < 60 %, anunciando siempre *«no estoy seguro»*) / `ocupado`.
@@ -75,7 +76,7 @@ En el móvil la app usa automáticamente la **cámara trasera sin espejo**, el *
 2. Pulsar **Activar cámara** (Señal 1) y **Activar micrófono (Whisper)** (Señal 2).
 3. En un aula o feria con ruido de fondo:
    - Pulsa **Calibrar ruido (1,5 s)** para adaptar el VAD al ruido de la sala, o cambia **Escucha de voz** a **Pulsar para hablar (`V`)**.
-4. Comandos principales: *«¿Dónde me siento?»*, *«Sí»*, *«Otro sitio»*, *«¿Qué ves?»*, *«¿Por qué?»*, *«Modo aula»*, *«Modo voz»*, *«Calla»*.
+4. Comandos principales: *«¿Dónde me siento?»*, *«Sí»*, *«Otro sitio»*, *«Más lejos»*, *«Sitio apartado»*, *«A la izquierda / derecha»*, *«¿Qué ves?»*, *«¿Por qué?»*, *«Modo aula»*, *«Modo voz»*, *«Ayuda»*, *«Calla»*.
 5. En el acordeón plegado **Ajustes y pruebas** se pueden ajustar voz/autonomía, calibrar el ruido de la sala o probar con una foto fija sin cámara.
 
 Ver [FALLOS_Y_VERIFICACION.md](FALLOS_Y_VERIFICACION.md) para el registro completo de fallos resueltos y el checklist de verificación con lector de pantalla.
