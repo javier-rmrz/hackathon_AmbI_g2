@@ -1,106 +1,99 @@
-# ¿Dónde me siento? — Hackathon de Inteligencia Ambiental (Grupo 2)
+# ¿Dónde me siento?
 
-Asistente ambiental accesible para que una **persona ciega o con baja visión** que entra en un aula encuentre el **asiento libre más seguro y cercano** y llegue a él sin depender de terceros. Funciona **100 % en el navegador**, sin enviar ningún dato de cámara ni de micrófono fuera del dispositivo.
+Proyecto del grupo 2 para el hackathon de Inteligencia Ambiental. La aplicación ayuda a una persona ciega o con baja visión a buscar un asiento disponible en el aula y orientarse hacia él.
 
-## Equipo y roles (Feria de demos — lunes 14 de diciembre)
+La cámara detecta sillas, personas y objetos; el micrófono permite dar órdenes por voz. Ambos modelos se ejecutan en el navegador y las imágenes y grabaciones se procesan en el dispositivo. Para empezar hace falta conexión, ya que las bibliotecas y los modelos se descargan al abrir la aplicación.
 
-| Rol | Persona | Responde de | Módulos principales | Pregunta típica de rol |
-|---|---|---|---|---|
-| **Percepción** | Javier Ramírez Zarzoso | COCO-SSD, umbrales en vivo (`CFG`), estabilidad temporal, ruta más segura, suavizado EMA y cámara oscura | `js/config.js`, `js/perception.js`, `js/canvas.js` | *¿Qué entra al modelo y qué sale?* |
-| **Interacción** | Martín Hernández Tonzán | Whisper local en Worker, faro sonoro estéreo 3D, mensajes accesibles (`aria-live`), Modo Aula, confirmación, deshacer y explicabilidad (*«¿por qué?»*) | `js/whisper.js`, `js/whisper-worker.js`, `js/feedback.js`, `js/guia.js` | *¿Cómo sabe la persona qué ha entendido el sistema?* |
-| **Pruebas** | Jorge Sabariego Martos | Casos de fallo (mochilas, objetos y ropa sobre la silla, ocupación súbita, obstáculos, cámara oscura), pruebas con foto/simulador, uso en móvil (QR, iOS/Android) y comprobación real con lector de pantalla | `js/main.js`, `js/movil.js`, `FALLOS_Y_VERIFICACION.md` | *¿Cuándo se equivoca y qué pasa entonces?* |
+[**Abrir la aplicación**](https://javier-rmrz.github.io/hackathon_AmbI_g2/)
 
-## Arquitectura (2 señales locales + Nivel Avanzado)
+## Equipo
 
-```text
-Señal 1: Cámara ──► COCO-SSD (TF.js local) ──► asientos (libres / dudosos / ocupados) + obstáculos + brillo
-                                                      │
-                                                      ▼
-                                       Fusión y máquina de estados (js/guia.js)
-                     [estabilidad 1 s · ruta segura · suavizado EMA · confirmación · deshacer · ¿por qué?]
-                                                      ▲
-                                                      │
-Señal 2: Micrófono ──► VAD adaptativo / PTT + Whisper Tiny (Web Worker WASM) ──► comandos + habla en aula
-                                                      │
-                                                      ▼
-     Salida accesible: Voz corta (auricular) · Faro sonoro estéreo 3D · Lector de pantalla · Vibración
+| Integrante | Responsabilidad | Archivos principales |
+|---|---|---|
+| Javier Ramírez Zarzoso | Percepción: detección de asientos y obstáculos, estabilidad de las detecciones y estimación de posiciones. | `js/config.js`, `js/perception.js`, `js/canvas.js` |
+| Martín Hernández Tonzán | Interacción: reconocimiento de voz, indicaciones sonoras, confirmación de acciones y explicación de las decisiones. | `js/whisper.js`, `js/whisper-worker.js`, `js/feedback.js`, `js/guia.js` |
+| Jorge Sabariego Martos | Pruebas: casos de fallo, uso en móvil y comprobación de la respuesta con lector de pantalla. | `js/main.js`, `js/movil.js`, `FALLOS_Y_VERIFICACION.md` |
+
+## Cómo funciona
+
+La visión utiliza COCO-SSD, en su versión ligera `lite_mobilenet_v2`, con TensorFlow.js. Clasifica los asientos como libres, ocupados o dudosos. Si ve una mochila u otro objeto sobre una silla, avisa de que podría pertenecer a alguien que se ha levantado. Antes de anunciar un asiento libre, comprueba que la detección se mantenga durante aproximadamente un segundo.
+
+Para entender las órdenes usamos Whisper Tiny. La transcripción se ejecuta en un Web Worker, separado de la interfaz. Se carga `onnx-community/whisper-tiny` con cuantización `q8` y, si falla, se intenta con `Xenova/whisper-tiny`. En el móvil se reduce la resolución de cámara a 640 × 480 y se pausa el análisis visual mientras Whisper transcribe para reducir la carga de procesamiento.
+
+El guiado combina esas dos entradas. Por defecto busca un asiento cercano y penaliza los candidatos con obstáculos en el camino. También se puede pedir uno más lejano, apartado de las personas detectadas o situado a un lado. La elección se limita a lo que aparece en la cámara.
+
+Antes de empezar a guiar, el asistente pide confirmación. Este paso puede desactivarse en Ajustes, aunque los asientos dudosos siempre requieren confirmación. La orden «otro sitio» descarta la propuesta durante 30 segundos y busca una alternativa manteniendo la preferencia indicada.
+
+Las instrucciones se dan por voz, con referencias como «a tu derecha» y «a unos tres pasos». Un pulso sonoro estéreo ayuda a orientar hacia el asiento usando auriculares. Los mensajes también están disponibles para lectores de pantalla y se acompañan de vibración cuando el dispositivo la admite.
+
+El modo Aula silencia la voz del asistente. Los mensajes siguen en pantalla y pueden leerse con VoiceOver o TalkBack. Además, si se detecta habla continua en el aula, se silencian los recordatorios de voz de baja prioridad. Durante las respuestas del asistente se suspende la detección de órdenes para reducir el riesgo de que se escuche a sí mismo.
+
+## Usarlo en el móvil
+
+1. Abre el [enlace de la aplicación](https://javier-rmrz.github.io/hackathon_AmbI_g2/) en Safari en iPhone o en Chrome en Android. También puedes pulsar **Usar en el móvil** desde el ordenador y escanear el QR.
+2. Pulsa **Activar cámara** y **Activar voz (Whisper)**. Acepta los permisos y espera a que se cargue el modelo de voz.
+3. Coloca el móvil en vertical, a la altura del pecho, con la cámara trasera mirando al frente. Usa auriculares para recibir las indicaciones.
+4. Di «¿dónde me siento?» y confirma la propuesta cuando te lo pida.
+
+La escucha es automática por defecto. Si hay mucho ruido, en **Ajustes y pruebas** puedes calibrar el ruido del aula o cambiar a **Mantener pulsado para hablar**. En iPhone, el primer toque en la página permite activar el audio.
+
+Si la imagen se queda negra o se interrumpe, pulsa **Reiniciar cámara**. Cuando vuelve la imagen, hay que pedir una nueva búsqueda para continuar el guiado. La aplicación solicita mantener la pantalla encendida mientras usa la cámara, si el navegador lo permite.
+
+No hace falta instalar nada. Puedes añadir un acceso directo a la pantalla de inicio o descargar el QR para compartir el enlace.
+
+## Órdenes y atajos
+
+| Qué quieres hacer | Orden de voz | Atajo |
+|---|---|---|
+| Buscar un asiento cercano | «¿Dónde me siento?» o «Más cerca» | Espacio |
+| Buscar uno más lejano | «Más lejos» o «Al fondo» | L |
+| Buscar uno separado de otras personas | «Sitio apartado» o «Lejos de la gente» | — |
+| Elegir un lado | «A la izquierda» o «A la derecha» | — |
+| Aceptar la propuesta | «Sí» o «Guíame» | Enter |
+| Rechazarla y buscar otra | «Otro sitio» | N |
+| Repetir la indicación | «Repite» o «No te he oído» | R |
+| Consultar lo que detecta | «¿Qué ves?» | E |
+| Escuchar el motivo de la elección | «¿Por qué?» | P |
+| Cambiar el modo de salida | «Modo aula» o «Modo voz» | M |
+| Escuchar las órdenes disponibles | «Ayuda» | H |
+| Detener el guiado | «Calla» o «Para» | Esc |
+
+La tecla **V** permite mantener pulsado para hablar cuando el micrófono y el modelo están preparados. Los atajos respetan los campos de texto y los controles de la página.
+
+## Ejecutarlo en el ordenador
+
+Desde la carpeta del proyecto, inicia un servidor local:
+
+```bash
+python3 -m http.server 8000
 ```
 
-### Puntos fuertes frente a la rúbrica (Nivel Avanzado)
+Abre [localhost:8000](http://localhost:8000) y activa la cámara y la voz. En **Ajustes y pruebas** puedes cambiar la velocidad de voz, el modo de confirmación y la escucha. También puedes cargar una foto o escribir una orden para probar partes de la aplicación sin cámara o micrófono.
 
-1. **Dos señales de laboratorios distintos 100 % en el dispositivo:**
-   - **Visión:** `COCO-SSD` (`lite_mobilenet_v2` en TensorFlow.js).
-   - **Voz:** `Whisper Tiny` (`onnx-community/whisper-tiny`, `q8`, WASM en Web Worker con fallback a `Xenova/whisper-tiny` y calibración de ruido del aula en 1,5 s).
-   - **Optimización de rendimiento:** pausa automática de COCO-SSD mientras Whisper transcribe y **Modo ligero** automático en móvil (`640×480` y ~3,5 FPS).
-2. **Respuesta adaptada al perfil (sin tapar el entorno ni molestar en clase):**
-   - **Faro sonoro estéreo 3D (`StereoPannerNode`):** pulso suave paneado a izquierda/derecha en los auriculares según el ángulo del asiento para orientar sin encadenar frases.
-   - **Posiciones claras:** siempre en horas del reloj, lado y pasos (*«Sitio libre a la 1, a tu derecha, a unos 3 pasos»*); nunca *«allí»* ni *«por ahí»*.
-3. **Cuándo NO actuar (proactividad, interrupción y personas presentes):**
-   - **Modo Aula (sin voz del asistente):** silencia el TTS por completo.
-   - **Auto-silencio en aula:** si el micrófono detecta habla continua en clase (p. ej. el docente hablando), suprime recordatorios periódicos de baja prioridad por voz y los muestra en pantalla y solicita vibración si está disponible.
-   - **Antieco TTS↔Micrófono:** ignora el VAD mientras el asistente habla (+420 ms).
-4. **Confirmación, deshacer y explicabilidad:**
-   - **Confirmación:** pregunta *«¿Te guío a ese sitio? Di sí, otro o calla»* (configurable a guiado directo).
-   - **Deshacer real (*«otro sitio»* / *«deshacer»* / `N`):** descarta ese asiento durante 30 s y propone inmediatamente el siguiente más seguro.
-   - **Elegir qué sitio (*«más lejos»*, *«sitio apartado»*, *«a la izquierda»*, *«a la derecha»* / `L`):** además del más cercano, se puede pedir el más alejado, el más separado de otras personas o uno de un lado. *«Ayuda»* (`H`) lee todas las órdenes.
-   - **Explicabilidad (*«¿por qué?»* / `P`):** explica por qué eligió esa silla (ej. pasillo despejado frente a otra bloqueada), por qué la marcó dudosa o por qué decidió callar.
-5. **Gestión de fallos previstos:**
-   - Separación estricta `libre` / `dudoso` (mochila encima o confianza < 60 %, anunciando siempre *«no estoy seguro»*) / `ocupado`.
-   - Ruta más segura: penaliza candidatos con obstáculos en el pasillo frente a uno libre despejado.
-   - Estabilidad temporal de 1 s (≥ 70 % frames) para anunciar libre, debounce de 3 frames para ocupación, aviso de **«Camino despejado»** al retirarse un obstáculo, detección de cámara tapada/oscura y llegada probable cuando el asiento desaparece por el borde inferior a corta distancia.
+Para abrirla en un móvil se usa la versión HTTPS de GitHub Pages. El propietario puede configurar la publicación en **Settings → Pages**, eligiendo **Deploy from a branch**, la rama que se vaya a publicar y la carpeta **/ (root)**. La versión usada en las pruebas está en `v2-whisper-accesible`. El resultado del despliegue se consulta en **Actions**.
 
-## Usar en el móvil (Android e iPhone)
+## Limitaciones
 
-La persona ciega usa la app en su propio móvil, con auriculares y, si quiere, con TalkBack o VoiceOver.
+- Las distancias se estiman a partir del tamaño habitual de una silla; los pasos son orientativos. No se mide la profundidad real de la escena.
+- COCO-SSD no reconoce específicamente los abrigos. Si una prenda reduce la confianza de la detección, el asiento pasa a dudoso, pero esto no garantiza que se detecte toda la ropa. Un objeto situado detrás de una silla también puede parecer colocado encima por la perspectiva.
+- «Más lejos» se refiere a la distancia estimada respecto a la cámara. «Apartado» usa la separación en la imagen respecto a las personas y sillas ocupadas detectadas. No se dispone de un mapa del aula ni de la posición de la puerta o la pizarra.
+- El ruido, la iluminación y la potencia del móvil influyen en el funcionamiento. Conviene cargar los modelos antes de una demostración y comprobar el audio en el dispositivo que se vaya a usar.
+- Al llegar, el asistente pide comprobar el asiento con la mano o el bastón antes de sentarse.
 
-1. En el ordenador, pulsa **Usar en el móvil** (arriba a la derecha): aparece un **código QR** con el enlace público.
-2. Escanéalo con la cámara del móvil: la página se abre directamente en el navegador, **sin instalar nada**.
-   - **Android:** se abre en **Chrome** → permitir cámara y micrófono.
-   - **iPhone:** se abre en **Safari** → tocar la pantalla una vez (desbloquea el sonido) → permitir cámara y micrófono.
-   - *Opcional:* «Añadir a pantalla de inicio» deja un acceso directo con icono propio.
-3. Llevar el móvil **en vertical, a la altura del pecho, con la cámara trasera mirando al frente**.
+Las incidencias y las comprobaciones realizadas se recogen en [FALLOS_Y_VERIFICACION.md](FALLOS_Y_VERIFICACION.md).
 
-En el móvil la app usa automáticamente la **cámara trasera sin espejo**, el **modo ligero** (640×480) y la **escucha automática** (no hay que pulsar nada para hablar; «mantener pulsado para hablar» queda en Ajustes por si hay mucho ruido), mantiene la **pantalla encendida** mientras guía (Screen Wake Lock) y, si se quiere, se puede añadir a la pantalla de inicio como acceso directo (manifiesto web con icono propio). El botón **Descargar QR** genera un PNG para imprimirlo en el puesto de la feria.
+## Archivos del proyecto
 
-> **Por qué hace falta GitHub Pages:** los navegadores móviles solo permiten cámara y micrófono en páginas **HTTPS**. Desde `localhost` el QR apunta a `https://javier-rmrz.github.io/hackathon_AmbI_g2/`.
->
-> **Activarlo (una vez, lo hace el propietario del repositorio):** *Settings → Pages → Build and deployment → Source: Deploy from a branch → Branch:* la rama con la versión de la feria (`main` tras fusionar, o `v2-whisper-accesible`) *→ carpeta `/ (root)` → Save.* En 1–2 minutos la URL queda activa. El archivo `.nojekyll` ya está incluido.
-
-## Uso rápido en el ordenador (feria y pruebas)
-
-1. Servir la carpeta por HTTP local (cámara, micrófono y Web Workers exigen `localhost` o HTTPS):
-   ```bash
-   python -m http.server 8000
-   ```
-   y abrir `http://localhost:8000`.
-2. Pulsar **Activar cámara** (Señal 1) y **Activar micrófono (Whisper)** (Señal 2).
-3. En un aula o feria con ruido de fondo:
-   - Pulsa **Calibrar ruido (1,5 s)** para adaptar el VAD al ruido de la sala, o cambia **Escucha de voz** a **Pulsar para hablar (`V`)**.
-4. Comandos principales: *«¿Dónde me siento?»*, *«Sí»*, *«Otro sitio»*, *«Más lejos»*, *«Sitio apartado»*, *«A la izquierda / derecha»*, *«¿Qué ves?»*, *«¿Por qué?»*, *«Modo aula»*, *«Modo voz»*, *«Ayuda»*, *«Calla»*.
-5. En el acordeón plegado **Ajustes y pruebas** se pueden ajustar voz/autonomía, calibrar el ruido de la sala o probar con una foto fija sin cámara.
-
-Ver [FALLOS_Y_VERIFICACION.md](FALLOS_Y_VERIFICACION.md) para el registro completo de fallos resueltos y el checklist de verificación con lector de pantalla.
-
-## Limitaciones conocidas
-
-- **Ropa sobre la silla:** COCO-SSD no tiene la clase «abrigo». Si la ropa tapa la silla y la confianza del modelo baja del 60 %, el asiento se anuncia como *dudoso* («no estoy seguro»); al llegar, el sistema siempre pide comprobar con la mano o el bastón. Objetos que sí reconoce (mochila, bolso, portátil, libro, paraguas, botella, vaso, móvil…) marcan la silla como dudosa y se nombran: *«Parece tener un portátil encima»*. Un objeto en una mesa justo detrás de la silla puede marcarla también como dudosa: el sistema prefiere equivocarse por precaución.
-- **Distancias aproximadas:** se estiman con un modelo pinhole a partir del tamaño típico de una silla; los pasos son orientativos y se recalculan mientras la persona avanza.
-- **Primera carga:** Whisper descarga ~40 MB la primera vez (después queda en la caché del navegador). Conviene abrir la app con conexión antes de la demo.
-
-## Estructura del proyecto
-
-```text
-index.html               Interfaz accesible (aria-live, atajos, diálogo QR)
-style.css                Estilos (escritorio y móvil, zonas táctiles >= 48 px)
-manifest.webmanifest     Instalación como app en Android / iPhone
-icons/                   Iconos de la app
-js/main.js               Orquestador: cámara, bucle de visión, eventos y atajos
-js/perception.js         COCO-SSD, geometría (reloj/pasos), estabilidad y obstáculos
-js/guia.js               Máquina de estados del guiado, confirmación, deshacer y «¿por qué?»
-js/feedback.js           Voz, faro estéreo, tonos, vibración y mensajes accesibles
-js/whisper.js            Micrófono, VAD, pulsar para hablar y habla ambiente
-js/whisper-worker.js     Whisper Tiny en un Web Worker (WASM)
-js/canvas.js             Dibujo de detecciones (solo para el equipo y la demo)
-js/movil.js              QR, desbloqueo de audio en iOS y pantalla encendida
-js/config.js             Umbrales y preferencias guardadas en el dispositivo
-```
+| Archivo | Contenido |
+|---|---|
+| `index.html`, `style.css` | Interfaz, controles y diseño para ordenador y móvil. |
+| `js/main.js` | Cámara, análisis de fotogramas, eventos y atajos. |
+| `js/perception.js` | Detección, posiciones, estabilidad y obstáculos. |
+| `js/guia.js` | Interpretación de órdenes, elección del asiento y seguimiento del guiado. |
+| `js/feedback.js` | Voz, señales sonoras, vibración y mensajes accesibles. |
+| `js/whisper.js` | Captura de audio, escucha automática y pulsación para hablar. |
+| `js/whisper-worker.js` | Transcripción local con Whisper. |
+| `js/canvas.js` | Dibujo de las detecciones para las pruebas y la demo. |
+| `js/movil.js` | QR, activación del audio y solicitud de pantalla encendida. |
+| `js/config.js` | Umbrales de detección y preferencias guardadas. |
+| `manifest.webmanifest`, `icons/` | Nombre e iconos del acceso directo a la aplicación. |

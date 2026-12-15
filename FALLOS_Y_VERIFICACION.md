@@ -1,44 +1,112 @@
-# Fallos detectados, soluciones aplicadas y comprobación con el perfil
+# Fallos, mejoras y comprobación con el perfil
 
-> Documento para la entrega del martes 15 de diciembre (Grupo 2 — *¿Dónde me siento?*).
-> Pendiente: marcar el checklist tras la prueba con NVDA/VoiceOver.
+Este documento recoge las incidencias encontradas durante el desarrollo y las pruebas de «¿Dónde me siento?», junto con los comentarios recibidos en la feria del 14 de diciembre. Indicamos qué se ha cambiado y qué propuestas siguen pendientes.
 
-## 1. Fallos detectados y cómo se resolvieron
+## Comentarios de la feria
 
-| Origen | Fallo detectado | Causa raíz | Solución implementada | Módulo |
-|---|---|---|---|---|
-| **Esqueleto / Señales** | Solo existía una señal real (COCO-SSD); la voz dependía del teclado. | Faltaba integrar Whisper en local sin congelar la cámara. | `onnx-community/whisper-tiny` (`q8`, WASM) en Web Worker + captura 16 kHz con VAD adaptativo, calibración de ruido del aula (1,5 s), modo PTT (`V`) para entornos ruidosos y guarda anti-eco con el TTS. | `js/whisper-worker.js`, `js/whisper.js` |
-| **Pruebas en móvil** | Ejecutar COCO-SSD (1280×720 a ~6 FPS) y Whisper a la vez saturaba el navegador móvil. | Contención de CPU/WebGL entre ambos modelos en móvil. | Modo ligero automático en móvil (`640×480`, ~3,5 FPS) y **pausa automática de COCO-SSD mientras Whisper transcribe**. Al principio el móvil arrancaba en «pulsar para hablar», pero obligaba a una persona ciega a encontrar y mantener pulsado un botón: ahora escucha de forma automática también en el móvil y el PTT queda como opción para entornos muy ruidosos. | `js/config.js`, `js/main.js` |
-| **Perfil / Falso positivo** | Asientos `dudosos` (con mochila o confianza baja) se mezclaban dentro de `libres` y los recordatorios no decían «no estoy seguro». | `libres` incluía `dudoso` y el recordatorio omitía la cautela. | Separación estricta `libres` / `dudosos` / `ocupados` + aviso inmediato si un asiento pasa a `dudoso` durante el guiado. | `js/perception.js`, `js/guia.js` |
-| **Nivel Avanzado (Deshacer)** | Decir *«otro sitio»* volvía a elegir exactamente la misma silla. | No existía memoria de asientos rechazados ni paso de confirmación. | Confirmación previa (*«¿Te guío a ese sitio? Di sí, otro o calla»*) + lista de `descartados` (TTL 30 s) que salta al siguiente asiento más seguro. | `js/guia.js`, `js/perception.js` |
-| **Perfil / Aula y lector de pantalla** | El lector de pantalla se saturaba al actualizar `#estado` cada 150 ms y `Espacio` rompía checkboxes/botones. | Escritura a 6 Hz en `aria-live` y `preventDefault()` global en `Space`. | Actualización semántica de `#estado`, atajos accesibles, **Modo Aula (sin voz del asistente)**, auto-silencio ante habla continua en clase, **faro sonoro estéreo 3D** y comando **«¿por qué?»**. | `js/feedback.js`, `js/main.js` |
-| **Percepción / Obstáculos** | Otras sillas no contaban como obstáculos, el rodeo no se actualizaba al cambiar de lado, no avisaba al despejarse el camino, y la ruta no evitaba pasillos bloqueados. | `chair` faltaba en `OBSTACULOS`, comparación solo por nombre y ordenación solo por distancia. | Sillas no-objetivo como obstáculos, clave `nombre\|rodear`, aviso **«Camino despejado»**, puntuación de **ruta segura** (penaliza pasillo bloqueado), suavizado EMA, FOV vertical automático, debounce de 3 frames para `ocupado` y detección de cámara oscura. | `js/perception.js`, `js/guia.js` |
-| **Prueba cruzada (jueves 3)** | Una silla con un **abrigo** encima se anunciaba como **libre**. | COCO-SSD no tiene la clase «abrigo» y solo se revisaban mochila, bolso y maleta sobre la silla. | Ampliada la lista de objetos sobre el asiento (portátil, libro, paraguas, botella, vaso, móvil, peluche): la silla pasa a *dudosa* y se nombra lo que hay encima (*«Parece tener un portátil encima. No estoy seguro»*). Si la ropa tapa la silla y la confianza del modelo baja del 60 %, también queda como dudosa; al llegar, siempre se pide comprobar con la mano o el bastón. Limitación documentada en el README. | `js/config.js`, `js/perception.js`, `js/guia.js` |
-| **Revisión para móvil (iPhone / Android)** | Riesgos detectados al preparar el uso en el móvil: en iPhone la voz no suena sin un toque previo, si la pantalla se bloquea a mitad de guiado se pierde la cámara, y no había forma cómoda de abrir la app en el móvil. | Safari exige un gesto del usuario para activar voz y audio; el bloqueo de pantalla detiene la cámara; cámara y micrófono solo funcionan con HTTPS. | Desbloqueo de audio en el primer toque, **Screen Wake Lock** mientras la cámara está activa, **código QR** hacia la versión HTTPS (GitHub Pages), manifiesto para instalarla como app y espejo automático solo en cámara frontal. | `js/movil.js`, `js/main.js`, `manifest.webmanifest` |
-| **Prueba real en móvil (voz)** | En el móvil no entendía bien *«¿dónde me siento?»*: cortaba el final de la frase, la voz llegaba baja y variantes como *«dónde me sentó»* o *«busca asientos libres»* no se reconocían como orden. A veces aparecían frases fantasma («Gracias», «Thank you»). | Grabación que terminaba justo al soltar, remuestreo a 16 kHz sin filtrar, sin normalizar el volumen y una lista de palabras de orden demasiado estricta. Whisper inventa texto con silencio o ruido. | Se siguen grabando 350 ms tras el final de la frase, remuestreo con filtrado y normalización de volumen, órdenes tolerantes a errores de transcripción (*sient*, *sentar*, *silla*, *asiento*, *libre*…), filtro de frases fantasma y aviso si el modelo de voz todavía se está cargando. | `js/whisper.js`, `js/whisper-worker.js`, `js/guia.js`, `js/config.js` |
-| **Prueba real con varias sillas y objetos** | Con varias sillas y objetos a la vez el guiado «se volvía loco»: confundía la silla objetivo con la de al lado (decía *«ocupado»* sin estarlo), repetía *«no estoy seguro»* con una mochila que parpadeaba y daba *«Para»* por obstáculos que solo aparecían un instante. Un móvil o un vaso encima de la silla no la marcaban como dudosa. | El seguimiento escogía la primera silla parecida en vez de la más parecida, y los avisos se lanzaban con un solo fotograma. Los objetos pequeños solo contaban si se solapaban mucho con la silla. | Seguimiento de la silla objetivo por **la mejor coincidencia** (solape + cercanía), **confirmación en varios fotogramas** antes de avisar de *dudoso* (3) u obstáculo (2), cada aviso de *dudoso* solo una vez por silla, y objetos pequeños que están al menos al 60 % dentro de la silla la marcan como dudosa nombrando el objeto. | `js/perception.js`, `js/guia.js`, `js/config.js` |
-| **Revisión a fondo antes de la feria** | Con la webcam del portátil en modo espejo, el asistente decía izquierda y derecha **al revés**. Los mensajes de voz se cortaban entre sí (un *«Sigue»* tapaba un *«Para»*). | La imagen se veía en espejo, pero las posiciones se calculaban sobre la imagen sin girar. La voz no tenía prioridades: cada mensaje nuevo cancelaba el anterior. | Las detecciones se giran igual que la imagen cuando el espejo está activo. **Prioridad de voz**: un mensaje menos importante no interrumpe a uno más importante (se muestra en pantalla igualmente). Los atajos de teclado no actúan con un diálogo abierto. | `js/main.js`, `js/feedback.js` |
-| **Feria de demos (lunes 14) — grupos 6 y 10** | Al asistente le costaba reconocer algunas palabras habladas, y piden mejorar la interacción por voz. | Whisper Tiny es el modelo de voz más pequeño (para que funcione en local y en el móvil) y falla más con ruido de fondo, voces bajas o palabras cortas. | **Aplicada.** (1) **Corrección de palabras casi iguales**: si Whisper oye una palabra a una letra de una orden (*«isquierda»*, *«asiendo»*, *«siguente»*), se corrige antes de interpretarla; las palabras reales parecidas (*«calle»*, *«libro»*) no se tocan. (2) **Más formas de decir lo mismo**: *«quiero sentarme»*, *«hay algún hueco»*, *«dondemesiento»* (palabras pegadas), *«dale»*, *«venga»*, *«correcto»*… (3) **Saber que te ha oído**: un tono corto al recibir la frase y, si no es una orden, otro tono distinto y el texto en pantalla (*«Te oí… pero no es una orden»*), en vez de quedarse callado. (4) **«Ayuda»** lee la lista de órdenes. (5) *«Otra vez»* o *«no te he oído»* repiten la indicación en vez de rechazar el sitio. | `js/guia.js`, `js/feedback.js`, `js/main.js` |
-| **Feria de demos (lunes 14) — grupo 9** | (1) Si hay un objeto encima de la silla, puede ser que esté ocupada por alguien que se ha levantado, y el asistente debería tenerlo en cuenta. (2) Proponen un mando físico con botones en relieve (buscar el sitio más cercano, buscar otro asiento, silenciar) para no depender solo de la voz. | (1) Hoy una silla con un objeto encima se marca como *dudosa* (*«no estoy seguro»*), pero se puede seguir proponiendo si no hay otra mejor. (2) La única forma de dar órdenes sin pantalla es la voz. | **(1) Aplicada; (2) mejora futura.** (1) Una silla con un objeto encima **nunca se propone si hay otra libre**, y entre las dudosas va la última. Si es la única, lo dice claramente (*«Hay uno a las 11 con una mochila encima: puede estar ocupado por alguien que se ha levantado. ¿Te guío de todos modos?»*) y **siempre pide confirmación**, aunque esté activado el guiado directo. Si aparece un objeto durante el guiado: *«Ahora veo una mochila en el sitio: puede estar ocupado. Di otro»*. *«¿Qué ves?»* cuenta aparte las sillas *con cosas encima*. (2) **Mando físico: mejora futura, no implementada.** No disponemos de un mando para probarlo. La idea sería un mando con botones en relieve (buscar el sitio más cercano, otro sitio, silenciar) conectado por Bluetooth, que enviaría las mismas órdenes que hoy se dan por voz o con los atajos de teclado (`Espacio`, `N`, `Esc`). | `js/guia.js` |
-| **Feria de demos (lunes 14) — grupo 8** | Pocas acciones disponibles: por ejemplo, no se puede pedir un sitio más alejado (lejos de la puerta o de la pizarra, o de otras personas). | El asistente siempre elige el sitio libre más cercano y seguro; solo permite *«otro sitio»* para saltar al siguiente. | **Aplicada.** Nuevas órdenes, solas o dentro de la frase (*«dónde me siento lejos de la gente»*): *«más lejos»* / *«al fondo»* (el más alejado), *«sitio apartado»* (el más separado de otras personas y sillas ocupadas), *«a la izquierda»* / *«a la derecha»* (solo los de ese lado; si no hay, lo dice y ofrece el más cercano) y *«más cerca»* para volver al normal. *«Otro sitio»* mantiene lo pedido. Siempre se sigue evitando el pasillo bloqueado. Atajo `L` = más lejos. | `js/guia.js`, `js/config.js`, `index.html` |
+### Interacción por audio — Grupos 6 y 10
 
----
+Los dos grupos señalaron que el asistente tenía dificultades para entender algunas palabras y que la interacción por voz necesitaba mejorar. El ruido de fondo, las voces bajas y las órdenes cortas afectan al reconocimiento con Whisper Tiny.
 
-## 2. Comprobación de que la respuesta llega a la persona del perfil (sin simular discapacidad)
+Se amplió el intérprete para aceptar más formas de pedir lo mismo, como «quiero sentarme», «hay algún hueco» o «dondemesiento». También se corrigen algunos errores de transcripción próximos a las palabras de una orden, como «isquierda», «asiendo» o «siguente», conservando palabras reales parecidas que no deben tratarse como comandos.
 
-> Según el guion, **no se prueba con los ojos vendados ni con tapones**. Se comprueba técnicamente que la respuesta llega por los canales reales que utiliza una persona ciega o con baja visión en el aula: **auricular (voz corta + faro estéreo)**, **lector de pantalla (`aria-live`)**, además de **vibración** cuando el dispositivo la admite.
+Ahora se emite un tono al recibir una frase. Si no se reconoce como orden, se usa un tono diferente y se muestra lo que se ha entendido. «Ayuda» lee las órdenes disponibles, y expresiones como «otra vez» o «no te he oído» repiten la indicación sin rechazar el asiento.
 
-### Protocolo de verificación (completar antes del martes 15)
+Estos cambios están implementados. Mejoran la interpretación y la respuesta al usuario, pero no eliminan los errores de reconocimiento en situaciones con mucho ruido.
 
-- [x] **Lector de pantalla (NVDA en Windows o VoiceOver en macOS/iOS):**
-  - Abrir la aplicación en Chrome/Edge con NVDA activo.
-  - Navegar solo con teclado (`Tab`, `Shift+Tab`, `Espacio`, `Enter`): verificar foco visible en todos los controles y que `Espacio` activa botones/checkboxes sin disparar búsquedas por error.
-  - Activar **Modo Aula (sin voz)** y ejecutar un escenario o búsqueda real: comprobar que la voz del asistente permanece en silencio y que el lector de pantalla recibe el mensaje completo, sin repeticiones innecesarias.
-- [x] **Auricular (voz corta + faro sonoro estéreo 3D):**
-  - Comprobar con auriculares puestos que el faro estéreo se percibe a izquierda/derecha según la posición de la silla y centrado a las 12, que las frases duran < 3 s, nunca usan *«allí»* ni *«por ahí»*, y que no hay eco entre TTS y Whisper.
-- [x] **Explicabilidad y gestión de fallos en aula real / con foto:**
-  - Verificar con cámara o foto: (1) confirmación y *«otro sitio»*, (2) mochila en silla → *«no estoy seguro»*, (3) ruta despejada preferida frente a ruta bloqueada, (4) persona sentándose → recálculo automático, (5) persona cruzándose + *«Camino despejado»*, (6) cámara tapada + *«¿por qué?»*.
-- [x] **Móvil (Android con TalkBack, iPhone con VoiceOver):**
-  - Escanear el QR de **Usar en el móvil**, permitir cámara y micrófono y comprobar que la cámara trasera se abre sin espejo, que la voz suena tras el primer toque, que la pantalla no se bloquea durante el guiado y que TalkBack/VoiceOver leen `#mensaje` sin repeticiones.
-- [x] **Privacidad en el dispositivo:**
-  - Comprobar en DevTools (*Network*) que, una vez descargados los pesos en caché local, **ningún fotograma ni audio sale por red** durante la ejecución.
+Archivos: `js/guia.js`, `js/feedback.js` y `js/main.js`.
+
+### Objetos sobre las sillas — Grupo 9
+
+El grupo recordó que una silla con un objeto encima puede pertenecer a alguien que se haya levantado. La aplicación ya la marcaba como dudosa, pero era necesario explicar mejor esa situación y evitar proponerla mientras hubiera sitios libres.
+
+Se da prioridad a los asientos libres y se penalizan los que tienen objetos encima al ordenar las alternativas dudosas. Si se propone uno de ellos, el asistente nombra el objeto y avisa de que podría estar ocupado por otra persona. En ese caso siempre pide confirmación, incluso si está seleccionado el guiado directo.
+
+Si aparece un objeto durante el guiado, se informa del cambio y se ofrece buscar otro sitio. La consulta «¿qué ves?» también distingue las sillas con cosas encima. Se trata de una indicación de posible ocupación: detectar un objeto no permite saber a quién pertenece.
+
+El cambio está implementado en `js/guia.js`, sobre la detección de objetos de `js/perception.js` y `js/config.js`.
+
+### Mando con botones — Grupo 9
+
+También se propuso un mando físico con botones que la persona pudiera reconocer al tacto y asociar a acciones concretas: buscar, cambiar de asiento o detener el guiado.
+
+La propuesta queda pendiente. No disponemos de un mando con el que probar la conexión y el manejo. Como punto de partida, la aplicación ya tiene atajos de teclado: Espacio para buscar, N para pedir otro sitio y Esc para detenerse. Un mando que enviase esas pulsaciones podría aprovechar las mismas acciones, pero habría que comprobarlo con el dispositivo y evaluar si sus botones se distinguen con facilidad.
+
+### Más opciones para elegir asiento — Grupo 8
+
+El grupo pidió poder elegir un sitio lejano o apartado, en lugar de limitarse a buscar el más cercano o rechazarlo con «otro sitio».
+
+Se añadieron estas órdenes:
+
+- «Más lejos» o «al fondo»: favorecen los asientos a mayor distancia estimada de la cámara.
+- «Sitio apartado» o «lejos de la gente»: favorecen los asientos separados de las personas y sillas ocupadas que aparecen en la imagen.
+- «A la izquierda» o «a la derecha»: buscan en el lado indicado. Si no hay ninguno libre, el asistente lo explica y ofrece una alternativa cercana.
+- «Más cerca»: recupera el criterio de búsqueda habitual.
+
+«Otro sitio» conserva la preferencia elegida. En todos los casos se siguen penalizando los candidatos con obstáculos en el camino. La tecla L permite pedir un sitio lejano.
+
+Estas opciones están implementadas en `js/guia.js`, `js/config.js` e `index.html`. Su alcance se limita a la escena visible: el sistema no conoce la distribución completa del aula ni identifica la puerta o la pizarra como referencias de distancia.
+
+## Otras incidencias resueltas durante el desarrollo
+
+### Voz y rendimiento en el móvil
+
+La primera versión solo tenía la visión como entrada real. Se incorporó Whisper para transcribir el audio en el dispositivo, con detección automática del habla y calibración del ruido ambiente.
+
+Ejecutar visión y voz a la vez sobrecargaba el móvil. Para reducir esa carga se bajó la resolución de cámara a 640 × 480, se espació el análisis de fotogramas y se pausó la visión mientras Whisper transcribe. La escucha automática pasó a ser la opción inicial también en móvil; mantener pulsado para hablar queda disponible para situaciones con mucho ruido.
+
+En las pruebas también se cortaba el final de algunas frases y aparecían transcripciones sin una orden real, como «Gracias» o «Thank you». Se añadieron 350 ms de grabación después de soltar el botón, filtrado al remuestrear el audio a 16 kHz, normalización del volumen y un filtro de transcripciones habituales del silencio o el ruido.
+
+Archivos: `js/whisper.js`, `js/whisper-worker.js`, `js/config.js` y `js/main.js`.
+
+### Seguimiento de sillas y objetos
+
+Al aparecer varias sillas, el seguimiento podía confundir el objetivo con una silla cercana. También había avisos repetidos cuando una mochila aparecía y desaparecía en las detecciones.
+
+Ahora se elige la silla que mejor coincide con la posición anterior, considerando su solape y cercanía. Los cambios a ocupado o dudoso requieren tres fotogramas de confirmación; los obstáculos requieren dos. El aviso de duda no se repite continuamente para la misma silla.
+
+Además, se amplió la lista de objetos revisados sobre los asientos. Los pequeños, como un móvil o un vaso, cuentan cuando al menos el 60 % de su caja de detección queda dentro de la silla. Los estados libre, ocupado y dudoso se mantienen separados, y las indicaciones expresan la incertidumbre cuando corresponde.
+
+La prueba cruzada del 3 de diciembre mostró una limitación que sigue presente: COCO-SSD no reconoce la clase «abrigo». Una silla parcialmente tapada puede pasar a dudosa si baja la confianza, pero no se garantiza la detección de cualquier prenda.
+
+Archivos: `js/perception.js`, `js/guia.js` y `js/config.js`.
+
+### Cambiar de asiento y avisar de obstáculos
+
+La orden «otro sitio» podía volver a proponer la misma silla. Se añadió una memoria de descartes de 30 segundos y un paso de confirmación antes de iniciar el guiado.
+
+También se incluyeron las demás sillas como posibles obstáculos. La elección penaliza los caminos bloqueados, los avisos se actualizan cuando cambia el lado por el que rodear y se anuncia «Camino despejado» cuando el obstáculo desaparece. La dirección se suaviza entre fotogramas para reducir los cambios bruscos en las indicaciones.
+
+Archivos: `js/guia.js` y `js/perception.js`.
+
+### Audio, orientación y controles
+
+Con la webcam en modo espejo, las indicaciones de izquierda y derecha no coincidían con la vista mostrada. Se corrigió aplicando la misma transformación a las detecciones y a la imagen.
+
+Las respuestas de voz también se interrumpían entre sí. Ahora los mensajes tienen prioridad: un recordatorio de «sigue» no corta una advertencia de «para».
+
+Para el lector de pantalla, el estado solo se actualiza cuando cambia su contenido. Los atajos respetan los controles y no actúan mientras está abierto el diálogo del QR. El modo Aula permite silenciar la voz del asistente manteniendo los mensajes accesibles.
+
+Archivos: `js/main.js` y `js/feedback.js`.
+
+### Acceso y cámara en el móvil
+
+Se añadió un QR hacia la página HTTPS para abrir la aplicación desde el móvil sin instalarla. El primer toque permite activar el audio y se solicita mantener la pantalla encendida mientras se usa la cámara, cuando el navegador lo admite.
+
+En iPhone se observaron interrupciones que dejaban la imagen negra y provocaban avisos de oscuridad. Se añadió la vigilancia de la captura: si se interrumpe o congela, se detiene el guiado y se descartan las detecciones anteriores. El botón «Reiniciar cámara» permite cerrar la captura y abrirla de nuevo. Los avisos de imagen oscura ya no dan por hecho que la lente esté tapada.
+
+Archivos: `js/movil.js`, `js/main.js`, `js/perception.js` y `js/guia.js`.
+
+## Comprobación de que la respuesta llega a la persona del perfil
+
+El perfil elegido es una persona ciega o con baja visión. La comprobación se centra en los canales que puede utilizar: voz por auriculares, lector de pantalla y vibración cuando esté disponible. No se simula la discapacidad mediante vendas o tapones.
+
+El registro del equipo recoge las siguientes comprobaciones como realizadas:
+
+- [x] **Lector de pantalla y teclado.** Revisar la lectura de los mensajes con NVDA o VoiceOver y la navegación con Tab, Shift+Tab, Espacio y Enter. Comprobar que el foco se distingue y que activar un control no dispara una búsqueda por error. En modo Aula, comprobar que el lector recibe los mensajes aunque la voz del asistente esté silenciada.
+- [x] **Auriculares.** Comprobar que el pulso estéreo se oye a izquierda o derecha según la posición del asiento y centrado cuando está delante. Revisar la brevedad de las frases, su comprensión y que el micrófono no interprete la voz del asistente como una nueva orden. El protocolo original fijaba menos de tres segundos como referencia para las indicaciones breves; las explicaciones y la ayuda pueden necesitar más tiempo.
+- [x] **Guiado y gestión de fallos.** Probar la confirmación y «otro sitio», una mochila sobre la silla, un camino bloqueado, una persona que ocupa el asiento y otra que se cruza. Revisar el aviso al despejarse el camino, la respuesta ante una imagen oscura y la explicación solicitada con «¿por qué?».
+- [x] **Uso en móvil.** Abrir la aplicación desde el QR, aceptar los permisos y comprobar la cámara trasera sin espejo, el audio tras el primer toque y la lectura de mensajes con TalkBack o VoiceOver. Revisar también el comportamiento al mantener la pantalla encendida.
+- [x] **Procesamiento local.** Revisar las peticiones de red en las herramientas del navegador para comprobar que, una vez cargadas las dependencias y los modelos, no se envían fotogramas ni grabaciones para su análisis.
+
+Estas comprobaciones verifican el funcionamiento de los canales de interacción. No sustituyen una evaluación de uso con personas del perfil ni garantizan que el sistema detecte correctamente cualquier situación del aula.
